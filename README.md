@@ -38,6 +38,7 @@ entity: weather.forecast_home              # liefert die 5-Tage-Vorhersage
 name: Zuhause
 display: all                               # all, collapsible, current oder forecast
 style: standard                            # standard oder sky (Bild über die ganze Karte)
+hide: [pressure, rain_probability]         # Werte ausblenden, siehe unten
 temperature_sensor: sensor.aussentemperatur
 rain_sensor: binary_sensor.regensensor
 rain_threshold: 0                          # nur bei Sensoren mit Messwert
@@ -60,7 +61,7 @@ Ohne eigenen Sensor (oder wenn er ausfällt) kommt der Wert von der Wetter-Entit
 | Regenrate, z. B. mm/h | Regen, sobald der Wert über `rain_threshold` liegt, mit Messwert |
 | Menge in mm | Wird als „Regen“ gezeigt. Eine Menge sagt nicht, ob es *gerade* regnet. |
 
-Der Regensensor hat Vorrang vor dem Wetterdienst: Meldet er Regen, zeigt die Karte Regen, auch wenn der Dienst „bewölkt“ sagt, und umgekehrt.
+Der Regensensor hat Vorrang vor dem Wetterdienst: Meldet er Regen, zeigt die Karte Regen, auch wenn der Dienst „bewölkt“ sagt, und umgekehrt. Ausnahme: Schnee, siehe unten.
 
 ## Helligkeit und Wind im Bild
 
@@ -82,6 +83,14 @@ Der Regensensor hat Vorrang vor dem Wetterdienst: Meldet er Regen, zeigt die Kar
 | `collapsible` | Aktuelles Wetter, die Vorhersage klappt per Antippen auf und zu. Beim Laden ist sie zugeklappt. |
 | `current` | Nur aktuelles Wetter |
 | `forecast` | Nur die 5-Tage-Vorhersage |
+
+## Werte ausblenden
+
+Unter `hide` stehen die Werte, die nicht erscheinen sollen: `feels_like`, `humidity`, `wind`, `brightness`, `pressure`, `rain_amount` und `rain_probability` (Vorhersage). Wind und Helligkeit bestimmen auch ausgeblendet das Bild.
+
+## Schnee
+
+Bei Schnee und Schneeregen fallen Flocken, mit mehr Wind schräger und schneller. Meldet der Regensensor Niederschlag bei 0 °C oder weniger, zeigt die Karte Schnee. Meldet der Wetterdienst Schnee und der Regensensor „trocken“, bleibt es bei Schnee, weil viele Regensensoren ihn nicht erkennen.
 
 ## Stil und Mond
 

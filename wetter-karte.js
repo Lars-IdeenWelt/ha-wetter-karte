@@ -2,10 +2,11 @@
  * Wetter-Karte für Home Assistant
  * 5-Tage-Vorhersage mit eigenen Sensoren und Regensensor. Keine Abhängigkeiten.
  */
-const VERSION = "1.3.2";
+const VERSION = "1.4.0";
 const DAYS = 5;
 const DISPLAYS = ["all", "collapsible", "current", "forecast"];
 const STYLES = ["standard", "sky"];
+const HIDEABLE = ["feels_like", "humidity", "wind", "brightness", "pressure", "rain_amount", "rain_probability"];
 
 /* ---------------------------------------------------------------- Texte */
 
@@ -14,7 +15,7 @@ const TEXT = {
     display: { all: "Aktuell und Vorhersage", collapsible: "Aktuell, Vorhersage ausklappbar", current: "Nur aktuell", forecast: "Nur Vorhersage" },
     style: { standard: "Bild nur oben", sky: "Bild über die ganze Karte" },
     moon: ["Neumond", "Zunehmende Sichel", "Zunehmender Halbmond", "Zunehmender Mond", "Vollmond", "Abnehmender Mond", "Abnehmender Halbmond", "Abnehmende Sichel"],
-    forecastTitle: "5-Tage-Vorhersage", today: "Heute", raining: "Es regnet", rainingSince: "Es regnet seit", dry: "Trocken",
+    forecastTitle: "5-Tage-Vorhersage", today: "Heute", raining: "Es regnet", rainingSince: "Es regnet seit", snowing: "Es schneit", snowingSince: "Es schneit seit", rainProbability: "Regenwahrscheinlichkeit (Vorhersage)", dry: "Trocken",
     feels: "Gefühlt", humidity: "Feuchte", wind: "Wind", pressure: "Druck", rainToday: "Regen", brightness: "Licht",
     loading: "Vorhersage wird geladen …",
     noForecast: "Diese Wetter-Entität liefert keine Vorhersage. Bitte in den Karteneinstellungen eine andere auswählen.",
@@ -27,7 +28,7 @@ const TEXT = {
       windy: "Windig", "windy-variant": "Windig und bewölkt",
     },
     form: {
-      entity: "Wetter-Entität (Vorhersage)", name: "Name", display: "Anzeige", style: "Stil", temperature_sensor: "Außentemperatur",
+      entity: "Wetter-Entität (Vorhersage)", name: "Name", display: "Anzeige", style: "Stil", hide: "Ausblenden", temperature_sensor: "Außentemperatur",
       rain_sensor: "Regensensor", rain_threshold: "Regen ab Messwert über",
       rain_amount_sensor: "Regenmenge heute", feels_like_sensor: "Gefühlte Temperatur",
       humidity_sensor: "Luftfeuchtigkeit", wind_sensor: "Windgeschwindigkeit", pressure_sensor: "Luftdruck",
@@ -40,6 +41,7 @@ const TEXT = {
       brightness_max: "Höchster Wert deines Sensors an einem klaren Sommertag. Standard: 100000 lx, 1000 W/m² oder 100 %.",
       wind_sensor: "Bestimmt, wie stark Wind und Regen im Bild wehen.",
       rain_sensor: "Binärsensor (an = Regen) oder Messwert der Regenrate, z. B. in mm/h.",
+      hide: "Ausgeblendete Werte bestimmen weiterhin das Bild.",
       rain_threshold: "Nur für Sensoren mit Messwert. Standard: 0",
       rain_amount_sensor: "Sensor mit der Tagesmenge, z. B. in mm.",
     },
@@ -48,7 +50,7 @@ const TEXT = {
     display: { all: "Current and forecast", collapsible: "Current, expandable forecast", current: "Current only", forecast: "Forecast only" },
     style: { standard: "Picture at the top only", sky: "Picture across the whole card" },
     moon: ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"],
-    forecastTitle: "5-day forecast", today: "Today", raining: "Raining", rainingSince: "Raining since", dry: "Dry",
+    forecastTitle: "5-day forecast", today: "Today", raining: "Raining", rainingSince: "Raining since", snowing: "Snowing", snowingSince: "Snowing since", rainProbability: "Chance of rain (forecast)", dry: "Dry",
     feels: "Feels like", humidity: "Humidity", wind: "Wind", pressure: "Pressure", rainToday: "Rain", brightness: "Light",
     loading: "Loading forecast …",
     noForecast: "This weather entity has no forecast. Please choose another one in the card settings.",
@@ -61,7 +63,7 @@ const TEXT = {
       windy: "Windy", "windy-variant": "Windy and cloudy",
     },
     form: {
-      entity: "Weather entity (forecast)", name: "Name", display: "Display", style: "Style", temperature_sensor: "Outdoor temperature",
+      entity: "Weather entity (forecast)", name: "Name", display: "Display", style: "Style", hide: "Hide", temperature_sensor: "Outdoor temperature",
       rain_sensor: "Rain sensor", rain_threshold: "Raining when value is above",
       rain_amount_sensor: "Rain amount today", feels_like_sensor: "Feels-like temperature",
       humidity_sensor: "Humidity", wind_sensor: "Wind speed", pressure_sensor: "Pressure",
@@ -74,6 +76,7 @@ const TEXT = {
       brightness_max: "Highest reading of your sensor on a clear summer day. Default: 100000 lx, 1000 W/m² or 100 %.",
       wind_sensor: "Controls how strongly wind and rain blow in the picture.",
       rain_sensor: "Binary sensor (on = rain) or a rain rate reading, e.g. in mm/h.",
+      hide: "Hidden values still control the picture.",
       rain_threshold: "Only for sensors with a reading. Default: 0",
       rain_amount_sensor: "Sensor with the daily total, e.g. in mm.",
     },
@@ -297,6 +300,7 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .big { flex: none; width: 104px; height: 104px; }
 /* Immer eine Zeile: Die Schrift schrumpft mit Kartenbreite und Anzahl der Werte (--m). */
 .metrics { display: flex; justify-content: space-between; gap: 4px; margin-top: 14px; font-size: min(14px, calc(100cqw / var(--m, 5) / 4.6)); }
+.metrics.few { justify-content: flex-start; gap: 28px; }
 .metrics span { display: block; font-size: .88em; white-space: nowrap; }
 .metrics b { display: block; font-size: 1em; font-weight: 500; white-space: nowrap; }
 .metrics small { font-size: .82em; font-weight: 400; }
@@ -308,6 +312,8 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .scene:has(~ .hero[hidden]) .moonlight { display: none; }
 .stars i { position: absolute; border-radius: 50%; background: #fff; }
 .fall i { position: absolute; top: -24px; rotate: var(--tilt); width: 1.500px; height: 20px; border-radius: 2px; background: linear-gradient(transparent, rgba(205,235,255,.6)); animation: fall linear infinite; }
+.flakes i { position: absolute; top: -8px; border-radius: 50%; background: #fff; animation: fall linear infinite, drift 3s ease-in-out infinite alternate; }
+@keyframes drift { from { translate: -7px 0; } to { translate: 7px 0; } }
 .gusts i { position: absolute; right: -180px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, rgba(255,255,255,.32), transparent); animation: gust linear infinite; }
 @keyframes gust { to { transform: translateX(-1100px); } }
 .big.sway { animation: sway var(--sway) ease-in-out infinite alternate; }
@@ -397,6 +403,18 @@ class WetterKarte extends HTMLElement {
         { name: "name", selector: { text: {} } },
         { name: "display", selector: { select: { mode: "dropdown", options: DISPLAYS.map((value) => ({ value, label: t.display[value] })) } } },
         { name: "style", selector: { select: { mode: "dropdown", options: STYLES.map((value) => ({ value, label: t.style[value] })) } } },
+        {
+          name: "hide",
+          selector: {
+            select: {
+              multiple: true, mode: "list",
+              options: HIDEABLE.map((value) => ({
+                value,
+                label: value === "rain_probability" ? t.rainProbability : t.form[`${value}_sensor`],
+              })),
+            },
+          },
+        },
         sensor("temperature_sensor", "temperature"),
         sensor("wind_sensor"),
         sensor("brightness_sensor"),
@@ -424,6 +442,7 @@ class WetterKarte extends HTMLElement {
     if (config.entity && !config.entity.startsWith("weather.")) throw new Error("„entity“ muss eine weather-Entität sein");
     if (config.display && !DISPLAYS.includes(config.display)) throw new Error(`„display“ muss einer dieser Werte sein: ${DISPLAYS.join(", ")}`);
     if (config.style && !STYLES.includes(config.style)) throw new Error(`„style“ muss einer dieser Werte sein: ${STYLES.join(", ")}`);
+    if (config.hide && !Array.isArray(config.hide)) throw new Error("„hide“ muss eine Liste sein, z. B. [pressure, humidity]");
     this._config = { ...config };
     this._sig = null;
     this._update();
@@ -572,8 +591,11 @@ class WetterKarte extends HTMLElement {
     const rainState = c.rain_sensor && this._hass.states[c.rain_sensor];
     const rain = readRain(rainState, num(c.rain_threshold) ?? 0);
     let condition = ICONS[w.state] ? w.state : null;
-    if (rain.raining === true && !WET.includes(condition)) condition = condition === "lightning" ? "lightning-rainy" : "rainy";
-    if (rain.raining === false && WET.includes(condition)) condition = condition === "lightning-rainy" ? "lightning" : "cloudy";
+    const temp = this._reading(c.temperature_sensor, w, "temperature", a.temperature_unit || "°C");
+    const frost = temp !== null && temp.value <= (temp.unit.includes("F") ? 32 : 0);
+    if (rain.raining === true && !WET.includes(condition)) condition = condition === "lightning" ? "lightning-rainy" : frost ? "snowy" : "rainy";
+    // Schnee bleibt: Viele Regensensoren erkennen ihn nicht.
+    if (rain.raining === false && condition !== "snowy" && WET.includes(condition)) condition = condition === "lightning-rainy" ? "lightning" : "cloudy";
     // Bewölkung aus der gemessenen Helligkeit, sofern kein Niederschlag, Nebel oder Gewitter herrscht.
     const plain = ["sunny", "clear-night", "partlycloudy", "cloudy", "windy", "windy-variant"];
     if (!night && light && light.clear !== null && plain.includes(condition)) {
@@ -585,24 +607,25 @@ class WetterKarte extends HTMLElement {
     else if (wind && wind.id === c.wind_sensor && condition === "windy-variant") condition = "cloudy";
     if (night && condition === "sunny") condition = "clear-night";
     if (!night && condition === "clear-night") condition = "sunny";
-    const falling = rain.raining ?? ["rainy", "pouring", "lightning-rainy"].includes(condition);
+    const falling = rain.raining ?? ["rainy", "pouring", "lightning-rainy", "snowy-rainy"].includes(condition);
+    const showFlakes = ["snowy", "snowy-rainy"].includes(condition);
     const showDrops = falling && !["snowy", "hail"].includes(condition);
 
-    const temp = this._reading(c.temperature_sensor, w, "temperature", a.temperature_unit || "°C");
     // Je dunkler es draußen ist, desto dunkler der Himmel (in Stufen, logarithmisch wie das Auge).
     const full = c.style === "sky";
     const dim = light && !night ? Math.round(Math.min(Math.max(-1 - Math.log10(Math.max(light.share, 1e-6)), 0) / 3, 1) * 12) / 20 : 0;
     const [sky1, sky2] = sky(condition || "cloudy", night).map((hex, i) => darken(hex, Math.max(dim, full && i ? 0.22 : 0)));
 
+    const hidden = c.hide || [];
     const metrics = [
-      [t.feels, this._reading(c.feels_like_sensor, w, "apparent_temperature", a.temperature_unit || "°C"), 1],
-      [t.humidity, this._reading(c.humidity_sensor, w, "humidity", "%"), 0],
-      [t.wind, wind, 0],
-      [t.brightness, this._reading(c.brightness_sensor, w, null, ""), 0],
-      [t.pressure, this._reading(c.pressure_sensor, w, "pressure", a.pressure_unit), 0],
+      ["feels_like", t.feels, this._reading(c.feels_like_sensor, w, "apparent_temperature", a.temperature_unit || "°C"), 1],
+      ["humidity", t.humidity, this._reading(c.humidity_sensor, w, "humidity", "%"), 0],
+      ["wind", t.wind, wind, 0],
+      ["brightness", t.brightness, this._reading(c.brightness_sensor, w, null, ""), 0],
+      ["pressure", t.pressure, this._reading(c.pressure_sensor, w, "pressure", a.pressure_unit), 0],
       // Liefert der Regensensor selbst eine Menge, wird sie hier gezeigt.
-      [t.rainToday, this._reading(c.rain_amount_sensor || (rain.total ? c.rain_sensor : null), w, null, "mm"), 1],
-    ].filter((m) => m[1]);
+      ["rain_amount", t.rainToday, this._reading(c.rain_amount_sensor || (rain.total ? c.rain_sensor : null), w, null, "mm"), 1],
+    ].filter(([key, , value]) => value && !hidden.includes(key));
 
     const title = c.name ?? a.friendly_name ?? "";
     this._card.style.setProperty("--sky1", sky1);
@@ -614,8 +637,8 @@ class WetterKarte extends HTMLElement {
       ? `<div class="moonlight ${clear ? "" : "dim"}" role="img" aria-label="${t.moon[Math.round(phase / 45) % 8]}">${moon(phase, (this._hass.config?.latitude ?? 0) < 0)}</div>` : "";
     const starry = night && clear;
     const step = Math.min(Math.round(kmh / 10), 8); // Windstufe 0–8 in 10-km/h-Schritten
-    this._put("scene", (starry ? this._stars(full) : "") + moonHtml + (showDrops ? this._drops(condition === "pouring" ? 44 : 26, step, full) : "") + (step >= 2 ? this._gusts(step, full) : ""));
-    this._put("top", `<div class="name">${esc(title)}</div>${this._pill(rain, rainState, t, lang)}`);
+    this._put("scene", (starry ? this._stars(full) : "") + moonHtml + (showDrops ? this._drops(condition === "pouring" ? 44 : 26, step, full) : "") + (showFlakes ? this._flakes(condition === "snowy" ? 48 : 20, step, full) : "") + (step >= 2 ? this._gusts(step, full) : ""));
+    this._put("top", `<div class="name">${esc(title)}</div>${this._pill(rain, rainState, t, lang, condition === "snowy")}`);
     this._slots.cur.el.dataset.entity = temp?.id || c.entity;
     this._put("cur", `<div class="temp">${temp ? `${this._fmt(temp.value, 1)}<small>${esc(temp.unit)}</small>` : "–"}</div>
       <div class="cond">${condition ? esc(t.conditions[condition]) : "–"}</div>`);
@@ -623,20 +646,21 @@ class WetterKarte extends HTMLElement {
     this._slots.big.el.style.setProperty("--sway", `${(3.4 - step * 0.3).toFixed(1)}s`);
     this._put("big", icon(condition || "cloudy", night));
     this._slots.metrics.el.style.setProperty("--m", Math.max(metrics.length, 4));
-    this._put("metrics", metrics.map(([label, m, digits]) =>
+    this._slots.metrics.el.classList.toggle("few", metrics.length < 4);
+    this._put("metrics", metrics.map(([, label, m, digits]) =>
       `<button data-entity="${esc(m.id)}"><span>${label}</span><b>${this._fmt(m.value, digits)} <small>${esc(m.unit)}</small></b></button>`).join(""));
     if (c.display !== "current") this._put("fc", this._days(a, t, lang));
   }
 
-  _pill(rain, state, t, lang) {
-    if (rain.raining === null) return "";
-    let text = rain.raining ? t.raining : t.dry;
+  _pill(rain, state, t, lang, snow) {
+    if (rain.raining === null || (snow && !rain.raining)) return "";
+    let text = !rain.raining ? t.dry : snow ? t.snowing : t.raining;
     if (rain.raining && rain.rate) {
       const unit = state.attributes.unit_of_measurement;
       if (unit) text += ` · ${this._fmt(num(state.state), 1)} ${unit}`;
     } else if (rain.raining && state.last_changed) {
       const since = new Date(state.last_changed);
-      if (Date.now() - since < 12 * 3600e3) text = `${t.rainingSince} ${since.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}`;
+      if (Date.now() - since < 12 * 3600e3) text = `${snow ? t.snowingSince : t.rainingSince} ${since.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" })}`;
     }
     return `<button class="pill ${rain.raining ? "wet" : ""}" data-entity="${esc(this._config.rain_sensor)}"><i></i>${esc(text)}</button>`;
   }
@@ -655,6 +679,22 @@ class WetterKarte extends HTMLElement {
       out += `<i style="left:calc((100% + ${dx}px) * ${left});animation-duration:${dur.toFixed(2)}s;animation-delay:-${((i * 0.37) % dur).toFixed(2)}s"></i>`;
     }
     return `<div class="fall" style="--fall:${fall}px;--dx:-${dx}px;--tilt:${tilt.toFixed(1)}deg">${out}</div>`;
+  }
+
+  /** Schnee: langsam und taumelnd, mit mehr Wind schräger und schneller. */
+  _flakes(n, step, full) {
+    const fall = full ? 680 : 340;
+    const dx = ((10 + step * 50) * fall) / 340;
+    // Schräg fallende Flocken verteilen sich auf eine breitere Fläche.
+    n = Math.round(n * (full ? 1.8 : 1) * (1 + dx / 500));
+    let out = "";
+    for (let i = 0; i < n; i++) {
+      const size = 2.5 + ((i * 5) % 7) / 2; // Große Flocken sind näher: heller und schneller.
+      const dur = ((10 - size) * (1 - step * 0.07) * fall) / 340;
+      const left = ((i * 0.618) % 1).toFixed(3);
+      out += `<i style="left:calc((100% + ${dx}px) * ${left});width:${size}px;height:${size}px;opacity:${(0.3 + size / 14).toFixed(2)};animation-duration:${dur.toFixed(2)}s,${(2.4 + ((i * 3) % 5) / 3).toFixed(1)}s;animation-delay:-${((i * 0.37 * dur) % dur).toFixed(2)}s,-${(i * 0.7 % 3).toFixed(1)}s"></i>`;
+    }
+    return `<div class="flakes" style="--fall:${fall}px;--dx:-${dx}px">${out}</div>`;
   }
 
   /** Sterne in klaren Nächten. */
@@ -709,7 +749,7 @@ class WetterKarte extends HTMLElement {
         </div>
         <div class="gauge">${wet ? `<i style="height:${Math.max((d.rain / rainMax) * 100, 8).toFixed(0)}%"></i>` : ""}</div>
         <div class="mm ${wet ? "" : "none"}">${d.rain === null ? "–" : `${this._fmt(d.rain, inch ? 2 : 1)} ${esc(unit)}`}</div>
-        ${d.prob === null ? "" : `<div class="pp">${this._fmt(d.prob)} %</div>`}
+        ${d.prob === null || (this._config.hide || []).includes("rain_probability") ? "" : `<div class="pp">${this._fmt(d.prob)} %</div>`}
       </div>`;
     }).join("")}</button>`;
   }
