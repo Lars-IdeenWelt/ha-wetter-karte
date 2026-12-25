@@ -2,7 +2,7 @@
  * Wetter-Karte für Home Assistant
  * 5-Tage-Vorhersage mit eigenen Sensoren und Regensensor. Keine Abhängigkeiten.
  */
-const VERSION = "1.3.1";
+const VERSION = "1.3.2";
 const DAYS = 5;
 const DISPLAYS = ["all", "collapsible", "current", "forecast"];
 const STYLES = ["standard", "sky"];
@@ -302,9 +302,10 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .metrics small { font-size: .82em; font-weight: 400; }
 
 .scene { --wk-moon: #d2c9a4; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.moonlight { --size: min(124px, 38cqw); position: absolute; left: calc(50% - var(--size) / 2); top: 42px; width: var(--size); height: var(--size); }
+.moonlight { --size: min(72px, 22cqw); position: absolute; left: calc(50% - var(--size) / 2); top: 66px; width: var(--size); height: var(--size); }
 .moonlight.dim { opacity: .4; }
-.scene:has(~ .hero[hidden]) .moonlight { opacity: .3; }
+/* Ohne oberen Bereich wirkte der Mond wie ein Symbol des mittleren Tages. */
+.scene:has(~ .hero[hidden]) .moonlight { display: none; }
 .stars i { position: absolute; border-radius: 50%; background: #fff; }
 .fall i { position: absolute; top: -24px; rotate: var(--tilt); width: 1.500px; height: 20px; border-radius: 2px; background: linear-gradient(transparent, rgba(205,235,255,.6)); animation: fall linear infinite; }
 .gusts i { position: absolute; right: -180px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, rgba(255,255,255,.32), transparent); animation: gust linear infinite; }
