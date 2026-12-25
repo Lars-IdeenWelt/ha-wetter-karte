@@ -2,15 +2,18 @@
  * Wetter-Karte für Home Assistant
  * 5-Tage-Vorhersage mit eigenen Sensoren und Regensensor. Keine Abhängigkeiten.
  */
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 const DAYS = 5;
 const DISPLAYS = ["all", "collapsible", "current", "forecast"];
+const STYLES = ["standard", "sky"];
 
 /* ---------------------------------------------------------------- Texte */
 
 const TEXT = {
   de: {
     display: { all: "Aktuell und Vorhersage", collapsible: "Aktuell, Vorhersage ausklappbar", current: "Nur aktuell", forecast: "Nur Vorhersage" },
+    style: { standard: "Bild nur oben", sky: "Bild über die ganze Karte" },
+    moon: ["Neumond", "Zunehmende Sichel", "Zunehmender Halbmond", "Zunehmender Mond", "Vollmond", "Abnehmender Mond", "Abnehmender Halbmond", "Abnehmende Sichel"],
     forecastTitle: "5-Tage-Vorhersage", today: "Heute", raining: "Es regnet", rainingSince: "Es regnet seit", dry: "Trocken",
     feels: "Gefühlt", humidity: "Feuchte", wind: "Wind", pressure: "Druck", rainToday: "Regen", brightness: "Licht",
     loading: "Vorhersage wird geladen …",
@@ -24,7 +27,7 @@ const TEXT = {
       windy: "Windig", "windy-variant": "Windig und bewölkt",
     },
     form: {
-      entity: "Wetter-Entität (Vorhersage)", name: "Name", display: "Anzeige", temperature_sensor: "Außentemperatur",
+      entity: "Wetter-Entität (Vorhersage)", name: "Name", display: "Anzeige", style: "Stil", temperature_sensor: "Außentemperatur",
       rain_sensor: "Regensensor", rain_threshold: "Regen ab Messwert über",
       rain_amount_sensor: "Regenmenge heute", feels_like_sensor: "Gefühlte Temperatur",
       humidity_sensor: "Luftfeuchtigkeit", wind_sensor: "Windgeschwindigkeit", pressure_sensor: "Luftdruck",
@@ -43,6 +46,8 @@ const TEXT = {
   },
   en: {
     display: { all: "Current and forecast", collapsible: "Current, expandable forecast", current: "Current only", forecast: "Forecast only" },
+    style: { standard: "Picture at the top only", sky: "Picture across the whole card" },
+    moon: ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"],
     forecastTitle: "5-day forecast", today: "Today", raining: "Raining", rainingSince: "Raining since", dry: "Dry",
     feels: "Feels like", humidity: "Humidity", wind: "Wind", pressure: "Pressure", rainToday: "Rain", brightness: "Light",
     loading: "Loading forecast …",
@@ -56,7 +61,7 @@ const TEXT = {
       windy: "Windy", "windy-variant": "Windy and cloudy",
     },
     form: {
-      entity: "Weather entity (forecast)", name: "Name", display: "Display", temperature_sensor: "Outdoor temperature",
+      entity: "Weather entity (forecast)", name: "Name", display: "Display", style: "Style", temperature_sensor: "Outdoor temperature",
       rain_sensor: "Rain sensor", rain_threshold: "Raining when value is above",
       rain_amount_sensor: "Rain amount today", feels_like_sensor: "Feels-like temperature",
       humidity_sensor: "Humidity", wind_sensor: "Wind speed", pressure_sensor: "Pressure",
@@ -195,17 +200,40 @@ const sun = (cx, cy, r) => {
   for (let a = 0; a < 360; a += 45) rays += `<line x1="${cx}" y1="${cy - r - 4.5}" x2="${cx}" y2="${cy - r - 9}" transform="rotate(${a} ${cx} ${cy})"/>`;
   return `<g class="rays">${rays}</g><circle class="sun" cx="${cx}" cy="${cy}" r="${r}"/>`;
 };
-const moon = (x = 0, y = 0, s = 1) =>
-  `<path class="moon" transform="translate(${x} ${y}) scale(${s})" d="M39 12a21 21 0 1 0 14 31A18 18 0 0 1 39 12Z"/>`;
+
+/**
+ * Mondphase als Winkel in Grad: 0 Neumond, 90 erstes Viertel, 180 Vollmond, 270 letztes Viertel.
+ * Näherung nach Meeus, "Astronomical Algorithms", Kap. 48.
+ */
+function moonPhase(date = new Date()) {
+  const T = (date.getTime() / 86400000 + 2440587.5 - 2451545) / 36525;
+  const sin = (deg) => Math.sin((deg * Math.PI) / 180);
+  const D = 297.8501921 + 445267.1114034 * T;
+  const M = 357.5291092 + 35999.0502909 * T;
+  const N = 134.9633964 + 477198.8675055 * T;
+  const e = D + 6.289 * sin(N) - 2.1 * sin(M) + 1.274 * sin(2 * D - N) + 0.658 * sin(2 * D) + 0.214 * sin(2 * N) + 0.11 * sin(D);
+  return ((e % 360) + 360) % 360;
+}
+
+/** Mond in seiner aktuellen Phase. flip spiegelt ihn für die Südhalbkugel. */
+const moon = ({ phase, flip }, x = 0, y = 0, s = 1) => {
+  const R = 21;
+  const waxing = phase < 180;
+  const c = Math.cos((phase * Math.PI) / 180);
+  // Beleuchtet: äußerer Halbkreis plus Schattengrenze als halbe Ellipse.
+  const lit = `M0 ${-R}A${R} ${R} 0 0 ${waxing ? 1 : 0} 0 ${R}A${(Math.abs(c) * R).toFixed(2)} ${R} 0 0 ${(c > 0) === waxing ? 0 : 1} 0 ${-R}Z`;
+  return `<g transform="translate(${x} ${y}) scale(${s}) translate(32 32)${flip ? " scale(-1 1)" : ""}"><circle class="moon-dark" r="${R}"/><path class="moon" d="${lit}"/>
+    <g class="crater"><circle cx="-7" cy="-7" r="4.500"/><circle cx="6" cy="-11" r="2.500"/><circle cx="8" cy="4" r="5"/><circle cx="-5" cy="9" r="3"/><circle cx="-14" cy="3" r="2"/></g></g>`;
+};
 const drops = (xs) => xs.map((x, i) => `<line class="drop" x1="${x}" y1="${50 + (i % 2) * 2}" x2="${x - 3}" y2="${57 + (i % 2) * 2}"/>`).join("");
 const flakes = (xs) => xs.map((x, i) => `<circle class="flake" cx="${x}" cy="${53 + (i % 2) * 5}" r="2.300"/>`).join("");
 const bolt = `<path class="bolt" d="M34 38 25 51h7l-3 10 11-14h-7l4-9Z"/>`;
 const windLines = (y) => `<g class="wind"><path d="M8 ${y}h30a6 6 0 1 0-6-6"/><path d="M14 ${y + 9}h36a5.500 5.500 0 1 1-5.500 5.500"/></g>`;
 
 const ICONS = {
-  "clear-night": () => moon(),
+  "clear-night": (m) => (m ? moon(m) : sun(32, 32, 12)),
   sunny: () => sun(32, 32, 12),
-  partlycloudy: (night) => (night ? moon(18, -3, 0.72) : sun(42, 22, 9)) + cloud(-2, 9, 0.95),
+  partlycloudy: (m) => (m ? moon(m, 17, -4, 0.78) : sun(42, 22, 9)) + cloud(-2, 9, 0.95),
   cloudy: () => cloud(18, 0, 0.7, "cl2") + cloud(-1, 8, 0.98),
   fog: () => cloud(0, -7) + `<g class="fog"><line x1="12" y1="46" x2="52" y2="46"/><line x1="18" y1="53" x2="46" y2="53"/></g>`,
   rainy: () => cloud(0, -3) + drops([22, 33, 44]),
@@ -219,8 +247,13 @@ const ICONS = {
   "windy-variant": () => cloud(8, -8, 0.85) + windLines(41),
   exceptional: () => `<path class="bolt" d="M32 10 56 52H8Z" stroke-linejoin="round"/><path d="M32 25v13M32 44.500v.500" stroke="#3b2a00" stroke-width="4" stroke-linecap="round"/>`,
 };
-const icon = (condition, night = false) =>
-  `<svg viewBox="0 0 64 64" aria-hidden="true">${(ICONS[condition] || ICONS.cloudy)(night)}</svg>`;
+// Hier schaut der Mond nachts hinter der Wolke hervor.
+const MOON_BEHIND = ["cloudy", "rainy", "pouring", "snowy", "snowy-rainy", "hail", "lightning", "lightning-rainy", "windy-variant"];
+/** m: Mond { phase, flip } bei Nacht, sonst null. */
+const icon = (condition, m = null) => {
+  const behind = !m ? "" : MOON_BEHIND.includes(condition) ? moon(m, 25, -6, 0.58) : condition === "windy" ? moon(m, 2, -8, 0.6) : "";
+  return `<svg viewBox="0 0 64 64" aria-hidden="true">${behind}${(ICONS[condition] || ICONS.cloudy)(m)}</svg>`;
+};
 
 /** Himmel-Verlauf, passend zu Wetterlage und Tageszeit. */
 function sky(condition, night) {
@@ -237,14 +270,14 @@ function sky(condition, night) {
 
 const CSS = `
 :host { display: block; }
-ha-card { display: block; overflow: hidden; container-type: inline-size; }
+ha-card { display: block; position: relative; overflow: hidden; container-type: inline-size; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: inherit; cursor: pointer; }
 button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; border-radius: 6px; }
 svg { display: block; width: 100%; height: 100%; overflow: visible; }
 
 .cl { fill: var(--wk-cloud); } .cl2 { fill: var(--wk-cloud-dark); }
 .sun { fill: #ffc531; } .rays { stroke: #ffc531; stroke-width: 3; stroke-linecap: round; }
-.moon { fill: var(--wk-moon); } .bolt { fill: #ffc531; stroke: #ffc531; stroke-width: 1; }
+.moon { fill: var(--wk-moon); } .moon-dark { fill: #2b3658; stroke: rgba(244,231,181,.35); stroke-width: .8; } .crater { fill: #7d6a2c; opacity: .16; } .bolt { fill: #ffc531; stroke: #ffc531; stroke-width: 1; }
 .drop { stroke: var(--wk-drop); stroke-width: 3; stroke-linecap: round; }
 .flake { fill: var(--wk-flake); }
 .fog, .wind { fill: none; stroke: var(--wk-cloud-dark); stroke-width: 3.500; stroke-linecap: round; }
@@ -274,12 +307,13 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .metrics small { font-size: .82em; font-weight: 400; }
 
 .scene { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.stars i { position: absolute; border-radius: 50%; background: #fff; }
 .fall i { position: absolute; top: -24px; rotate: var(--tilt); width: 1.500px; height: 20px; border-radius: 2px; background: linear-gradient(transparent, rgba(205,235,255,.6)); animation: fall linear infinite; }
 .gusts i { position: absolute; right: -180px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, rgba(255,255,255,.32), transparent); animation: gust linear infinite; }
 @keyframes gust { to { transform: translateX(-1100px); } }
 .big.sway { animation: sway var(--sway) ease-in-out infinite alternate; }
 @keyframes sway { from { transform: translateX(5px); } to { transform: translateX(-7px) skewX(4deg); } }
-@keyframes fall { to { transform: translate(var(--dx), 340px); } }
+@keyframes fall { to { transform: translate(var(--dx), var(--fall)); } }
 .rays { transform-origin: 32px 32px; }
 .hero .drop { animation: drip 1.200s ease-in infinite; } .hero .drop:nth-of-type(even) { animation-delay: -.6s; }
 @keyframes drip { 0% { opacity: 0; transform: translateY(-4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(-2px, 5px); } }
@@ -295,7 +329,7 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .ic { width: 42px; height: 42px; margin: 8px 0 6px; }
 .range { height: 112px; width: 100%; display: flex; flex-direction: column; align-items: center; font-size: 15px; line-height: 22px; }
 .hi { font-weight: 600; } .lo { color: var(--secondary-text-color); }
-.bar { width: 8px; border-radius: 4px; flex: none; }
+.bar { background: linear-gradient(var(--hi), var(--lo)); width: 8px; border-radius: 4px; flex: none; }
 .gauge { width: 26px; height: 24px; margin-top: 8px; display: flex; align-items: flex-end; border-bottom: 1.500px solid var(--divider-color, rgba(127,127,127,.3)); }
 .gauge i { width: 100%; background: #2f95dc; border-radius: 3px 3px 0 0; }
 .mm { margin-top: 5px; font-size: 13px; font-weight: 500; white-space: nowrap; } .mm.none { font-weight: 400; color: var(--secondary-text-color); }
@@ -309,6 +343,14 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .fold.closed { grid-template-rows: 0fr; visibility: hidden; }
 .fc { min-height: 0; overflow: hidden; }
 [hidden] { display: none !important; }
+/* Stil "sky": Himmel, Regen und Wind über die ganze Karte. */
+.full { background: linear-gradient(170deg, var(--sky1), var(--sky2)); --primary-text-color: #fff; --secondary-text-color: rgba(255,255,255,.88); --divider-color: rgba(255,255,255,.22); }
+.full .hero { background: none; }
+.full > *:not(.scene) { position: relative; }
+.full .days { --wk-cloud: #fff; --wk-cloud-dark: #cfdbe6; --wk-moon: #f4e7b5; --wk-drop: #a6dcff; --wk-flake: #fff; }
+.full .bar { background: linear-gradient(color-mix(in srgb, var(--hi) 60%, #fff), color-mix(in srgb, var(--lo) 60%, #fff)); }
+.full .gauge i { background: #a6dcff; }
+.full .toggle { border-top: 1px solid var(--divider-color); }
 .msg { padding: 20px; color: var(--secondary-text-color); font-size: 14px; line-height: 1.450; }
 
 @container (max-width: 340px) {
@@ -355,6 +397,7 @@ class WetterKarte extends HTMLElement {
         { name: "entity", required: true, selector: { entity: { filter: { domain: "weather" } } } },
         { name: "name", selector: { text: {} } },
         { name: "display", selector: { select: { mode: "dropdown", options: DISPLAYS.map((value) => ({ value, label: t.display[value] })) } } },
+        { name: "style", selector: { select: { mode: "dropdown", options: STYLES.map((value) => ({ value, label: t.style[value] })) } } },
         sensor("temperature_sensor", "temperature"),
         sensor("wind_sensor"),
         sensor("brightness_sensor"),
@@ -381,6 +424,7 @@ class WetterKarte extends HTMLElement {
     if (!config) throw new Error("Ungültige Konfiguration");
     if (config.entity && !config.entity.startsWith("weather.")) throw new Error("„entity“ muss eine weather-Entität sein");
     if (config.display && !DISPLAYS.includes(config.display)) throw new Error(`„display“ muss einer dieser Werte sein: ${DISPLAYS.join(", ")}`);
+    if (config.style && !STYLES.includes(config.style)) throw new Error(`„style“ muss einer dieser Werte sein: ${STYLES.join(", ")}`);
     this._config = { ...config };
     this._sig = null;
     this._update();
@@ -458,7 +502,7 @@ class WetterKarte extends HTMLElement {
     const s = this._hass.states;
     const deps = [c.entity, c.temperature_sensor, c.rain_sensor, c.rain_amount_sensor, c.feels_like_sensor, c.humidity_sensor, c.wind_sensor, c.pressure_sensor, c.brightness_sensor]
       .map((id) => (id ? s[id] : undefined));
-    const sig = [...deps, s["sun.sun"]?.state, s["sun.sun"]?.attributes?.elevation, this._forecast, this._error, this._hass.locale, dayKey(new Date())];
+    const sig = [...deps, s["sun.sun"]?.state, s["sun.sun"]?.attributes?.elevation, this._forecast, this._error, this._hass.locale, dayKey(new Date()), new Date().getHours()];
     if (this._sig && sig.every((v, i) => v === this._sig[i])) return;
     this._sig = sig;
     this._render();
@@ -492,7 +536,11 @@ class WetterKarte extends HTMLElement {
   /** Blendet die Bereiche passend zur Option "display" ein und aus. */
   _layout(missing = false) {
     const mode = missing ? "forecast" : this._config.display || "all";
-    const { hero, title, toggle, fold } = this._slots;
+    const { hero, scene, title, toggle, fold } = this._slots;
+    const full = !missing && this._config.style === "sky";
+    this._card.classList.toggle("full", full);
+    const sceneHost = full ? this._card : hero.el;
+    if (scene.el.parentNode !== sceneHost) sceneHost.prepend(scene.el);
     hero.el.hidden = mode === "forecast";
     title.el.hidden = mode !== "forecast" || missing || !this._config.name;
     toggle.el.hidden = mode !== "collapsible";
@@ -543,8 +591,9 @@ class WetterKarte extends HTMLElement {
 
     const temp = this._reading(c.temperature_sensor, w, "temperature", a.temperature_unit || "°C");
     // Je dunkler es draußen ist, desto dunkler der Himmel (in Stufen, logarithmisch wie das Auge).
+    const full = c.style === "sky";
     const dim = light && !night ? Math.round(Math.min(Math.max(-1 - Math.log10(Math.max(light.share, 1e-6)), 0) / 3, 1) * 12) / 20 : 0;
-    const [sky1, sky2] = sky(condition || "cloudy", night).map((hex) => darken(hex, dim));
+    const [sky1, sky2] = sky(condition || "cloudy", night).map((hex, i) => darken(hex, Math.max(dim, full && i ? 0.22 : 0)));
 
     const metrics = [
       [t.feels, this._reading(c.feels_like_sensor, w, "apparent_temperature", a.temperature_unit || "°C"), 1],
@@ -557,19 +606,21 @@ class WetterKarte extends HTMLElement {
     ].filter((m) => m[1]);
 
     const title = c.name ?? a.friendly_name ?? "";
-    const hero = this._slots.hero.el;
-    hero.style.setProperty("--sky1", sky1);
-    hero.style.setProperty("--sky2", sky2);
+    this._card.style.setProperty("--sky1", sky1);
+    this._card.style.setProperty("--sky2", sky2);
+    const m = night ? { phase: moonPhase(), flip: (this._hass.config?.latitude ?? 0) < 0 } : null;
+    const starry = night && ["clear-night", "partlycloudy", "windy"].includes(condition);
     const step = Math.min(Math.round(kmh / 10), 8); // Windstufe 0–8 in 10-km/h-Schritten
-    this._put("scene", (showDrops ? this._drops(condition === "pouring" ? 44 : 26, step) : "") + (step >= 2 ? this._gusts(step) : ""));
+    this._put("scene", (starry ? this._stars(full) : "") + (showDrops ? this._drops(condition === "pouring" ? 44 : 26, step, full) : "") + (step >= 2 ? this._gusts(step, full) : ""));
     this._put("top", `<div class="name">${esc(title)}</div>${this._pill(rain, rainState, t, lang)}`);
     this._slots.cur.el.dataset.entity = temp?.id || c.entity;
     this._put("cur", `<div class="temp">${temp ? `${this._fmt(temp.value, 1)}<small>${esc(temp.unit)}</small>` : "–"}</div>
       <div class="cond">${condition ? esc(t.conditions[condition]) : "–"}</div>`);
     this._slots.big.el.classList.toggle("sway", step >= 2);
     this._slots.big.el.style.setProperty("--sway", `${(3.4 - step * 0.3).toFixed(1)}s`);
-    this._put("big", icon(condition || "cloudy", night));
+    this._put("big", icon(condition || "cloudy", m));
     this._slots.metrics.el.style.setProperty("--m", Math.max(metrics.length, 4));
+    this._slots.big.el.title = m ? t.moon[Math.round(m.phase / 45) % 8] : "";
     this._put("metrics", metrics.map(([label, m, digits]) =>
       `<button data-entity="${esc(m.id)}"><span>${label}</span><b>${this._fmt(m.value, digits)} <small>${esc(m.unit)}</small></b></button>`).join(""));
     if (c.display !== "current") this._put("fc", this._days(a, t, lang));
@@ -589,25 +640,37 @@ class WetterKarte extends HTMLElement {
   }
 
   /** Regen: mit mehr Wind schräger und schneller. */
-  _drops(n, step) {
-    const dx = 12 + step * 32;
-    const tilt = (Math.atan(dx / 340) * 180) / Math.PI;
+  _drops(n, step, full) {
+    const fall = full ? 680 : 340;
+    const dx = ((12 + step * 32) * fall) / 340;
+    const tilt = (Math.atan(dx / fall) * 180) / Math.PI;
+    if (full) n = Math.round(n * 1.8);
     let out = "";
     for (let i = 0; i < n; i++) {
-      const dur = (0.8 + ((i * 7) % 10) / 14) * (1 - step * 0.05);
+      const dur = (0.8 + ((i * 7) % 10) / 14) * (1 - step * 0.05) * (fall / 340);
       // Rechts vom Rand starten, damit schräger Regen die ganze Fläche füllt.
       const left = ((i * 0.618) % 1).toFixed(3);
       out += `<i style="left:calc((100% + ${dx}px) * ${left});animation-duration:${dur.toFixed(2)}s;animation-delay:-${((i * 0.37) % dur).toFixed(2)}s"></i>`;
     }
-    return `<div class="fall" style="--dx:-${dx}px;--tilt:${tilt.toFixed(1)}deg">${out}</div>`;
+    return `<div class="fall" style="--fall:${fall}px;--dx:-${dx}px;--tilt:${tilt.toFixed(1)}deg">${out}</div>`;
+  }
+
+  /** Sterne in klaren Nächten. */
+  _stars(full) {
+    let out = "";
+    for (let i = 0; i < 34; i++) {
+      const size = [1, 1.5, 2][(i * 7) % 3];
+      out += `<i style="left:${((i * 61.8 + 3) % 100).toFixed(1)}%;top:${((i * 37.7 + 5) % (full ? 44 : 92)).toFixed(1)}%;width:${size}px;height:${size}px;opacity:${(0.3 + ((i * 5) % 7) / 12).toFixed(2)}"></i>`;
+    }
+    return `<div class="stars">${out}</div>`;
   }
 
   /** Windstreifen: mit mehr Wind zahlreicher und schneller. */
-  _gusts(step) {
+  _gusts(step, full) {
     let out = "";
     for (let i = 0; i < step * 2; i++) {
       const dur = (7 - step * 0.6) * (0.8 + ((i * 3) % 5) / 10);
-      out += `<i style="top:${(6 + ((i * 38.2) % 56)).toFixed(1)}%;width:${60 + ((i * 47) % 110)}px;animation-duration:${dur.toFixed(2)}s;animation-delay:-${((i * 0.618 * dur) % dur).toFixed(2)}s"></i>`;
+      out += `<i style="top:${(6 + ((i * 38.2) % (full ? 24 : 56))).toFixed(1)}%;width:${60 + ((i * 47) % 110)}px;animation-duration:${dur.toFixed(2)}s;animation-delay:-${((i * 0.618 * dur) % dur).toFixed(2)}s"></i>`;
     }
     return `<div class="gusts">${out}</div>`;
   }
@@ -639,7 +702,7 @@ class WetterKarte extends HTMLElement {
         <div class="ic" title="${esc(t.conditions[d.condition] || "")}">${icon(d.condition)}</div>
         <div class="range" style="padding-top:${Math.min(top, H - 8).toFixed(1)}px;box-sizing:border-box">
           <div class="hi">${d.high === null ? "–" : `${this._fmt(d.high)}°`}</div>
-          <div class="bar" style="height:${height.toFixed(1)}px;background:linear-gradient(${tempColor(hi, f)},${tempColor(lo, f)})"></div>
+          <div class="bar" style="height:${height.toFixed(1)}px;--hi:${tempColor(hi, f)};--lo:${tempColor(lo, f)}"></div>
           <div class="lo">${d.low === null ? "–" : `${this._fmt(d.low)}°`}</div>
         </div>
         <div class="gauge">${wet ? `<i style="height:${Math.max((d.rain / rainMax) * 100, 8).toFixed(0)}%"></i>` : ""}</div>

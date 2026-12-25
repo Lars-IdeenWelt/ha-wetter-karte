@@ -4,6 +4,10 @@
 
 ![Vorschau der Wetter-Karte](vorschau.png)
 
+Stil `sky`, das Bild über die ganze Karte:
+
+![Vorschau im Stil sky](vorschau-sky.png)
+
 ## Installation
 
 ### Mit HACS
@@ -33,6 +37,7 @@ type: custom:wetter-karte
 entity: weather.forecast_home              # liefert die 5-Tage-Vorhersage
 name: Zuhause
 display: all                               # all, collapsible, current oder forecast
+style: standard                            # standard oder sky (Bild über die ganze Karte)
 temperature_sensor: sensor.aussentemperatur
 rain_sensor: binary_sensor.regensensor
 rain_threshold: 0                          # nur bei Sensoren mit Messwert
@@ -77,6 +82,11 @@ Der Regensensor hat Vorrang vor dem Wetterdienst: Meldet er Regen, zeigt die Kar
 | `collapsible` | Aktuelles Wetter, die Vorhersage klappt per Antippen auf und zu. Beim Laden ist sie zugeklappt. |
 | `current` | Nur aktuelles Wetter |
 | `forecast` | Nur die 5-Tage-Vorhersage |
+
+## Stil und Mond
+
+- `style: standard` zeigt das Wetterbild nur im oberen Bereich, `style: sky` über die ganze Karte. Regen, Wind und Sterne laufen dann auch hinter der Vorhersage.
+- Nachts zeigt die Karte den Mond in seiner aktuellen Phase, auf der Südhalbkugel gespiegelt. Die Phase wird berechnet, ein Sensor ist nicht nötig. Ob der Mond gerade über dem Horizont steht, wird nicht berücksichtigt.
 
 ## Lizenz
 
