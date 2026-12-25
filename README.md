@@ -1,1 +1,79 @@
-# ha-wetter-karte
+# Wetter-Karte für Home Assistant
+
+5-Tage-Vorhersage mit Min-/Max-Temperatur und Regenmenge, eigenen Sensoren und Regensensor.
+
+![Vorschau der Wetter-Karte](vorschau.png)
+
+## Installation
+
+### Mit HACS
+
+1. In Home Assistant **HACS** öffnen, oben rechts **⋮ → Benutzerdefinierte Repositories**.
+2. `https://github.com/Lars-IdeenWelt/ha-wetter-karte` eintragen, Typ **Dashboard**, dann **Hinzufügen**.
+3. **Wetter-Karte** in HACS suchen und herunterladen.
+4. Browser neu laden, im Dashboard **Karte hinzufügen → Wetter-Karte** und die Sensoren auswählen.
+
+HACS trägt die Ressource normalerweise selbst ein. Wer Dashboards per YAML verwaltet, ergänzt `/hacsfiles/ha-wetter-karte/wetter-karte.js` als Modul.
+
+### Von Hand
+
+1. `wetter-karte.js` nach `config/www/` kopieren (Ordner `www` bei Bedarf anlegen und Home Assistant danach einmal neu starten).
+2. **Einstellungen → Dashboards → ⋮ → Ressourcen → Ressource hinzufügen**
+   URL `/local/wetter-karte.js`, Typ **JavaScript-Modul**. (Kein Menüpunkt „Ressourcen“? Im Benutzerprofil den erweiterten Modus einschalten.)
+3. Browser neu laden und die Karte hinzufügen.
+
+Nach einem Update von Hand die Zahl am Ende der Ressourcen-URL erhöhen, z. B. `/local/wetter-karte.js?v=2`, sonst zeigt der Browser die alte Version.
+
+## Optionen
+
+Alles ist im visuellen Editor einstellbar. Nur `entity` ist Pflicht.
+
+```yaml
+type: custom:wetter-karte
+entity: weather.forecast_home              # liefert die 5-Tage-Vorhersage
+name: Zuhause
+display: all                               # all, collapsible, current oder forecast
+temperature_sensor: sensor.aussentemperatur
+rain_sensor: binary_sensor.regensensor
+rain_threshold: 0                          # nur bei Sensoren mit Messwert
+rain_amount_sensor: sensor.regen_heute
+feels_like_sensor: sensor.gefuehlte_temperatur
+humidity_sensor: sensor.luftfeuchte_aussen
+wind_sensor: sensor.windgeschwindigkeit
+brightness_sensor: sensor.helligkeit_aussen
+brightness_max: 100000                     # Wert deines Sensors bei voller Sonne
+pressure_sensor: sensor.luftdruck
+```
+
+Ohne eigenen Sensor (oder wenn er ausfällt) kommt der Wert von der Wetter-Entität.
+
+## Regensensor
+
+| Sensor | Verhalten |
+| --- | --- |
+| `binary_sensor` (an/aus) | „Es regnet seit 14:20“ oder „Trocken“ |
+| Regenrate, z. B. mm/h | Regen, sobald der Wert über `rain_threshold` liegt, mit Messwert |
+| Menge in mm | Wird als „Regen“ gezeigt. Eine Menge sagt nicht, ob es *gerade* regnet. |
+
+Der Regensensor hat Vorrang vor dem Wetterdienst: Meldet er Regen, zeigt die Karte Regen, auch wenn der Dienst „bewölkt“ sagt, und umgekehrt.
+
+## Helligkeit und Wind im Bild
+
+**Helligkeit** (lx, W/m² oder %)
+- Der Himmel wird dunkler, je weniger Licht der Sensor misst. Der Sensor bestimmt auch, ob Tag oder Nacht gezeigt wird.
+- Aus Messwert und Sonnenstand (`sun.sun`) leitet die Karte sonnig, teils bewölkt oder bewölkt ab. Bei Regen, Schnee, Nebel und Gewitter sowie bei tief stehender Sonne (unter 8°) bleibt die Wetterlage unverändert.
+- Zeigt die Karte bei Sonne „Bewölkt“, hängt der Sensor vermutlich schattig: `brightness_max` auf den höchsten Wert senken, den er an einem klaren Sommertag erreicht.
+
+**Wind** (km/h, m/s, mph, kn, ft/s oder Bft)
+- Ab etwa 15 km/h ziehen Windstreifen durchs Bild und das Symbol schwankt, mit mehr Wind schneller. Regen fällt schräger.
+- Ab 40 km/h wechselt die Wetterlage auf „Windig“, sofern es trocken ist.
+- Ohne eigenen Windsensor gilt der Wert des Wetterdienstes.
+
+## Anzeige
+
+| `display` | Karte zeigt |
+| --- | --- |
+| `all` | Aktuelles Wetter und Vorhersage (Standard) |
+| `collapsible` | Aktuelles Wetter, die Vorhersage klappt per Antippen auf und zu. Beim Laden ist sie zugeklappt. |
+| `current` | Nur aktuelles Wetter |
+| `forecast` | Nur die 5-Tage-Vorhersage |
