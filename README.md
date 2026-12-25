@@ -77,3 +77,7 @@ Der Regensensor hat Vorrang vor dem Wetterdienst: Meldet er Regen, zeigt die Kar
 | `collapsible` | Aktuelles Wetter, die Vorhersage klappt per Antippen auf und zu. Beim Laden ist sie zugeklappt. |
 | `current` | Nur aktuelles Wetter |
 | `forecast` | Nur die 5-Tage-Vorhersage |
+
+## Lizenz
+
+[MIT](LICENSE)
