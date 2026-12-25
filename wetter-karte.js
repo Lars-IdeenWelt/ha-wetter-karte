@@ -2,7 +2,7 @@
  * Wetter-Karte für Home Assistant
  * 5-Tage-Vorhersage mit eigenen Sensoren und Regensensor. Keine Abhängigkeiten.
  */
-const VERSION = "1.3.0";
+const VERSION = "1.3.1";
 const DAYS = 5;
 const DISPLAYS = ["all", "collapsible", "current", "forecast"];
 const STYLES = ["standard", "sky"];
@@ -216,14 +216,14 @@ function moonPhase(date = new Date()) {
 }
 
 /** Mond in seiner aktuellen Phase. flip spiegelt ihn für die Südhalbkugel. */
-const moon = ({ phase, flip }, x = 0, y = 0, s = 1) => {
+const moon = (phase, flip) => {
   const R = 21;
   const waxing = phase < 180;
   const c = Math.cos((phase * Math.PI) / 180);
   // Beleuchtet: äußerer Halbkreis plus Schattengrenze als halbe Ellipse.
   const lit = `M0 ${-R}A${R} ${R} 0 0 ${waxing ? 1 : 0} 0 ${R}A${(Math.abs(c) * R).toFixed(2)} ${R} 0 0 ${(c > 0) === waxing ? 0 : 1} 0 ${-R}Z`;
-  return `<g transform="translate(${x} ${y}) scale(${s}) translate(32 32)${flip ? " scale(-1 1)" : ""}"><circle class="moon-dark" r="${R}"/><path class="moon" d="${lit}"/>
-    <g class="crater"><circle cx="-7" cy="-7" r="4.500"/><circle cx="6" cy="-11" r="2.500"/><circle cx="8" cy="4" r="5"/><circle cx="-5" cy="9" r="3"/><circle cx="-14" cy="3" r="2"/></g></g>`;
+  return `<svg viewBox="-22 -22 44 44"><g${flip ? ' transform="scale(-1 1)"' : ""}><circle class="moon-dark" r="${R}"/><path class="moon" d="${lit}"/>
+    <g class="crater"><circle cx="-7" cy="-7" r="4.500"/><circle cx="6" cy="-11" r="2.500"/><circle cx="8" cy="4" r="5"/><circle cx="-5" cy="9" r="3"/><circle cx="-14" cy="3" r="2"/></g></g></svg>`;
 };
 const drops = (xs) => xs.map((x, i) => `<line class="drop" x1="${x}" y1="${50 + (i % 2) * 2}" x2="${x - 3}" y2="${57 + (i % 2) * 2}"/>`).join("");
 const flakes = (xs) => xs.map((x, i) => `<circle class="flake" cx="${x}" cy="${53 + (i % 2) * 5}" r="2.300"/>`).join("");
@@ -231,9 +231,9 @@ const bolt = `<path class="bolt" d="M34 38 25 51h7l-3 10 11-14h-7l4-9Z"/>`;
 const windLines = (y) => `<g class="wind"><path d="M8 ${y}h30a6 6 0 1 0-6-6"/><path d="M14 ${y + 9}h36a5.500 5.500 0 1 1-5.500 5.500"/></g>`;
 
 const ICONS = {
-  "clear-night": (m) => (m ? moon(m) : sun(32, 32, 12)),
+  "clear-night": (night) => (night ? "" : sun(32, 32, 12)), // Den Mond zeigt der Hintergrund.
   sunny: () => sun(32, 32, 12),
-  partlycloudy: (m) => (m ? moon(m, 17, -4, 0.78) : sun(42, 22, 9)) + cloud(-2, 9, 0.95),
+  partlycloudy: (night) => (night ? cloud(0, 0) : sun(42, 22, 9) + cloud(-2, 9, 0.95)),
   cloudy: () => cloud(18, 0, 0.7, "cl2") + cloud(-1, 8, 0.98),
   fog: () => cloud(0, -7) + `<g class="fog"><line x1="12" y1="46" x2="52" y2="46"/><line x1="18" y1="53" x2="46" y2="53"/></g>`,
   rainy: () => cloud(0, -3) + drops([22, 33, 44]),
@@ -247,13 +247,8 @@ const ICONS = {
   "windy-variant": () => cloud(8, -8, 0.85) + windLines(41),
   exceptional: () => `<path class="bolt" d="M32 10 56 52H8Z" stroke-linejoin="round"/><path d="M32 25v13M32 44.500v.500" stroke="#3b2a00" stroke-width="4" stroke-linecap="round"/>`,
 };
-// Hier schaut der Mond nachts hinter der Wolke hervor.
-const MOON_BEHIND = ["cloudy", "rainy", "pouring", "snowy", "snowy-rainy", "hail", "lightning", "lightning-rainy", "windy-variant"];
-/** m: Mond { phase, flip } bei Nacht, sonst null. */
-const icon = (condition, m = null) => {
-  const behind = !m ? "" : MOON_BEHIND.includes(condition) ? moon(m, 25, -6, 0.58) : condition === "windy" ? moon(m, 2, -8, 0.6) : "";
-  return `<svg viewBox="0 0 64 64" aria-hidden="true">${behind}${(ICONS[condition] || ICONS.cloudy)(m)}</svg>`;
-};
+const icon = (condition, night = false) =>
+  `<svg viewBox="0 0 64 64" aria-hidden="true">${(ICONS[condition] || ICONS.cloudy)(night)}</svg>`;
 
 /** Himmel-Verlauf, passend zu Wetterlage und Tageszeit. */
 function sky(condition, night) {
@@ -306,7 +301,10 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .metrics b { display: block; font-size: 1em; font-weight: 500; white-space: nowrap; }
 .metrics small { font-size: .82em; font-weight: 400; }
 
-.scene { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.scene { --wk-moon: #d2c9a4; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.moonlight { --size: min(124px, 38cqw); position: absolute; left: calc(50% - var(--size) / 2); top: 42px; width: var(--size); height: var(--size); }
+.moonlight.dim { opacity: .4; }
+.scene:has(~ .hero[hidden]) .moonlight { opacity: .3; }
 .stars i { position: absolute; border-radius: 50%; background: #fff; }
 .fall i { position: absolute; top: -24px; rotate: var(--tilt); width: 1.500px; height: 20px; border-radius: 2px; background: linear-gradient(transparent, rgba(205,235,255,.6)); animation: fall linear infinite; }
 .gusts i { position: absolute; right: -180px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, rgba(255,255,255,.32), transparent); animation: gust linear infinite; }
@@ -608,19 +606,22 @@ class WetterKarte extends HTMLElement {
     const title = c.name ?? a.friendly_name ?? "";
     this._card.style.setProperty("--sky1", sky1);
     this._card.style.setProperty("--sky2", sky2);
-    const m = night ? { phase: moonPhase(), flip: (this._hass.config?.latitude ?? 0) < 0 } : null;
-    const starry = night && ["clear-night", "partlycloudy", "windy"].includes(condition);
+    // Auf ganze Grad gerundet, damit laufende Animationen nicht ständig neu starten.
+    const phase = Math.round(moonPhase()) % 360;
+    const clear = ["clear-night", "partlycloudy", "windy"].includes(condition);
+    const moonHtml = night && !["fog", "exceptional"].includes(condition)
+      ? `<div class="moonlight ${clear ? "" : "dim"}" role="img" aria-label="${t.moon[Math.round(phase / 45) % 8]}">${moon(phase, (this._hass.config?.latitude ?? 0) < 0)}</div>` : "";
+    const starry = night && clear;
     const step = Math.min(Math.round(kmh / 10), 8); // Windstufe 0–8 in 10-km/h-Schritten
-    this._put("scene", (starry ? this._stars(full) : "") + (showDrops ? this._drops(condition === "pouring" ? 44 : 26, step, full) : "") + (step >= 2 ? this._gusts(step, full) : ""));
+    this._put("scene", (starry ? this._stars(full) : "") + moonHtml + (showDrops ? this._drops(condition === "pouring" ? 44 : 26, step, full) : "") + (step >= 2 ? this._gusts(step, full) : ""));
     this._put("top", `<div class="name">${esc(title)}</div>${this._pill(rain, rainState, t, lang)}`);
     this._slots.cur.el.dataset.entity = temp?.id || c.entity;
     this._put("cur", `<div class="temp">${temp ? `${this._fmt(temp.value, 1)}<small>${esc(temp.unit)}</small>` : "–"}</div>
       <div class="cond">${condition ? esc(t.conditions[condition]) : "–"}</div>`);
     this._slots.big.el.classList.toggle("sway", step >= 2);
     this._slots.big.el.style.setProperty("--sway", `${(3.4 - step * 0.3).toFixed(1)}s`);
-    this._put("big", icon(condition || "cloudy", m));
+    this._put("big", icon(condition || "cloudy", night));
     this._slots.metrics.el.style.setProperty("--m", Math.max(metrics.length, 4));
-    this._slots.big.el.title = m ? t.moon[Math.round(m.phase / 45) % 8] : "";
     this._put("metrics", metrics.map(([label, m, digits]) =>
       `<button data-entity="${esc(m.id)}"><span>${label}</span><b>${this._fmt(m.value, digits)} <small>${esc(m.unit)}</small></b></button>`).join(""));
     if (c.display !== "current") this._put("fc", this._days(a, t, lang));

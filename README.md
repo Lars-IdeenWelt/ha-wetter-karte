@@ -86,7 +86,7 @@ Der Regensensor hat Vorrang vor dem Wetterdienst: Meldet er Regen, zeigt die Kar
 ## Stil und Mond
 
 - `style: standard` zeigt das Wetterbild nur im oberen Bereich, `style: sky` über die ganze Karte. Regen, Wind und Sterne laufen dann auch hinter der Vorhersage.
-- Nachts zeigt die Karte den Mond in seiner aktuellen Phase, auf der Südhalbkugel gespiegelt. Die Phase wird berechnet, ein Sensor ist nicht nötig. Ob der Mond gerade über dem Horizont steht, wird nicht berücksichtigt.
+- Nachts steht der Mond in seiner aktuellen Phase mittig im Hintergrund, bei Wolken und Regen blasser, auf der Südhalbkugel gespiegelt. Die Phase wird berechnet, ein Sensor ist nicht nötig. Ob der Mond gerade über dem Horizont steht, wird nicht berücksichtigt.
 
 ## Lizenz
 
