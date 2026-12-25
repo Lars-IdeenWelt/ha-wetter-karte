@@ -39,6 +39,8 @@ name: Zuhause
 display: all                               # all, collapsible, current oder forecast
 style: standard                            # standard oder sky (Bild über die ganze Karte)
 hide: [pressure, rain_probability]         # Werte ausblenden, siehe unten
+forecast_height: 300                       # Höhe der Vorhersage in px (130 bis 500)
+current_height: 220                        # Höhe des oberen Bereichs in px (130 bis 400)
 temperature_sensor: sensor.aussentemperatur
 rain_sensor: binary_sensor.regensensor
 rain_threshold: 0                          # nur bei Sensoren mit Messwert
@@ -83,6 +85,10 @@ Der Regensensor hat Vorrang vor dem Wetterdienst: Meldet er Regen, zeigt die Kar
 | `collapsible` | Aktuelles Wetter, die Vorhersage klappt per Antippen auf und zu. Beim Laden ist sie zugeklappt. |
 | `current` | Nur aktuelles Wetter |
 | `forecast` | Nur die 5-Tage-Vorhersage |
+
+## Höhe
+
+`forecast_height` und `current_height` legen die Höhe der beiden Bereiche fest, im Editor per Schieberegler. Bei wenig Platz verdichtet sich die Vorhersage: Unter etwa 270 px entfallen die Regenbalken, unter etwa 200 px auch Datum und Temperaturbalken. Temperaturen und Regenmenge bleiben immer sichtbar.
 
 ## Werte ausblenden
 

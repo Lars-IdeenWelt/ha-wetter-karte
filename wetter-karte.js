@@ -2,11 +2,14 @@
  * Wetter-Karte für Home Assistant
  * 5-Tage-Vorhersage mit eigenen Sensoren und Regensensor. Keine Abhängigkeiten.
  */
-const VERSION = "1.4.0";
+const VERSION = "1.5.0";
 const DAYS = 5;
 const DISPLAYS = ["all", "collapsible", "current", "forecast"];
 const STYLES = ["standard", "sky"];
 const HIDEABLE = ["feels_like", "humidity", "wind", "brightness", "pressure", "rain_amount", "rain_probability"];
+// Einstellbare Höhen in Pixeln.
+const CURRENT_HEIGHT = { min: 130, max: 400 };
+const FORECAST_HEIGHT = { min: 130, max: 500, default: 303 };
 
 /* ---------------------------------------------------------------- Texte */
 
@@ -28,7 +31,7 @@ const TEXT = {
       windy: "Windig", "windy-variant": "Windig und bewölkt",
     },
     form: {
-      entity: "Wetter-Entität (Vorhersage)", name: "Name", display: "Anzeige", style: "Stil", hide: "Ausblenden", temperature_sensor: "Außentemperatur",
+      entity: "Wetter-Entität (Vorhersage)", name: "Name", display: "Anzeige", style: "Stil", hide: "Ausblenden", size: "Höhe", current_height: "Höhe oben (aktuell)", forecast_height: "Höhe der Vorhersage", temperature_sensor: "Außentemperatur",
       rain_sensor: "Regensensor", rain_threshold: "Regen ab Messwert über",
       rain_amount_sensor: "Regenmenge heute", feels_like_sensor: "Gefühlte Temperatur",
       humidity_sensor: "Luftfeuchtigkeit", wind_sensor: "Windgeschwindigkeit", pressure_sensor: "Luftdruck",
@@ -41,6 +44,8 @@ const TEXT = {
       brightness_max: "Höchster Wert deines Sensors an einem klaren Sommertag. Standard: 100000 lx, 1000 W/m² oder 100 %.",
       wind_sensor: "Bestimmt, wie stark Wind und Regen im Bild wehen.",
       rain_sensor: "Binärsensor (an = Regen) oder Messwert der Regenrate, z. B. in mm/h.",
+      current_height: "Standard: etwa 220 px",
+      forecast_height: "Standard: etwa 300 px. Unter 270 px entfallen die Regenbalken, unter 200 px auch Datum und Temperaturbalken.",
       hide: "Ausgeblendete Werte bestimmen weiterhin das Bild.",
       rain_threshold: "Nur für Sensoren mit Messwert. Standard: 0",
       rain_amount_sensor: "Sensor mit der Tagesmenge, z. B. in mm.",
@@ -63,7 +68,7 @@ const TEXT = {
       windy: "Windy", "windy-variant": "Windy and cloudy",
     },
     form: {
-      entity: "Weather entity (forecast)", name: "Name", display: "Display", style: "Style", hide: "Hide", temperature_sensor: "Outdoor temperature",
+      entity: "Weather entity (forecast)", name: "Name", display: "Display", style: "Style", hide: "Hide", size: "Height", current_height: "Height of the top (current)", forecast_height: "Height of the forecast", temperature_sensor: "Outdoor temperature",
       rain_sensor: "Rain sensor", rain_threshold: "Raining when value is above",
       rain_amount_sensor: "Rain amount today", feels_like_sensor: "Feels-like temperature",
       humidity_sensor: "Humidity", wind_sensor: "Wind speed", pressure_sensor: "Pressure",
@@ -76,6 +81,8 @@ const TEXT = {
       brightness_max: "Highest reading of your sensor on a clear summer day. Default: 100000 lx, 1000 W/m² or 100 %.",
       wind_sensor: "Controls how strongly wind and rain blow in the picture.",
       rain_sensor: "Binary sensor (on = rain) or a rain rate reading, e.g. in mm/h.",
+      current_height: "Default: about 220 px",
+      forecast_height: "Default: about 300 px. Below 270 px the rain bars are dropped, below 200 px also the date and temperature bars.",
       hide: "Hidden values still control the picture.",
       rain_threshold: "Only for sensors with a reading. Default: 0",
       rain_amount_sensor: "Sensor with the daily total, e.g. in mm.",
@@ -94,6 +101,8 @@ const num = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 const usable = (s) => !!s && s.state !== "unavailable" && s.state !== "unknown";
+/** Eingestellte Höhe im erlaubten Bereich, null ohne Einstellung. */
+const heightOf = (value, { min, max }) => (num(value) === null ? null : Math.min(Math.max(num(value), min), max));
 const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
 const WET = ["rainy", "pouring", "lightning-rainy", "snowy", "snowy-rainy", "hail"];
@@ -287,6 +296,17 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 }
 .hero > *:not(.scene) { position: relative; }
 .metrics:empty { display: none; }
+/* Feste Höhe: --n-h ist der Platz für Temperatur und Symbol. */
+.hero.sized { height: var(--ch); box-sizing: border-box; display: flex; flex-direction: column; padding-top: var(--pad); padding-bottom: var(--pad); }
+.sized .now { flex: 1; min-height: 0; margin-top: 4px; }
+.sized .temp { font-size: min(calc(var(--n-h) * .56), 84px, 17.6cqw); }
+.sized .big { width: min(var(--n-h), 150px, 29cqw); height: min(var(--n-h), 150px, 29cqw); }
+.sized .metrics { margin-top: 6px; }
+.sized.low .cur { display: flex; align-items: baseline; gap: 12px; }
+.sized.low .cur { min-width: 0; }
+.sized.low .temp { flex: none; font-size: min(calc(var(--n-h) * .85), 13cqw); }
+.sized.low .cond { min-width: 0; margin: 0; font-size: min(16px, 5.1cqw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sized.low .big { width: min(var(--n-h), 17cqw); height: min(var(--n-h), 17cqw); }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 28px; font-size: 14px; }
 .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pill { flex: none; display: flex; align-items: center; gap: 6px; padding: 5px 11px 5px 9px; border-radius: 99px; font-size: 13px; font-weight: 500; background: rgba(0,0,0,.24); }
@@ -306,8 +326,9 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .metrics small { font-size: .82em; font-weight: 400; }
 
 .scene { --wk-moon: #d2c9a4; position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.moonlight { --size: min(72px, 22cqw); position: absolute; left: calc(50% - var(--size) / 2); top: 66px; width: var(--size); height: var(--size); }
+.moonlight { --size: min(72px, 22cqw, calc(var(--n-h, 104px) * .8)); position: absolute; left: calc(50% - var(--size) / 2); top: calc(var(--moon-y, 102px) - var(--size) / 2); width: var(--size); height: var(--size); }
 .moonlight.dim { opacity: .4; }
+.sized.low .moonlight, .scene:has(~ .sized.low) .moonlight { left: 66%; }
 /* Ohne oberen Bereich wirkte der Mond wie ein Symbol des mittleren Tages. */
 .scene:has(~ .hero[hidden]) .moonlight { display: none; }
 .stars i { position: absolute; border-radius: 50%; background: #fff; }
@@ -330,15 +351,19 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 }
 .day { display: flex; flex-direction: column; align-items: center; min-width: 0; font-variant-numeric: tabular-nums; }
 .day + .day { border-left: 1px solid var(--divider-color, rgba(127,127,127,.2)); }
-.dn { font-size: 14px; font-weight: 500; } .dd { font-size: 12px; color: var(--secondary-text-color); }
+.dn { font-size: 14px; line-height: 18px; font-weight: 500; } .dd { font-size: 12px; line-height: 16px; color: var(--secondary-text-color); }
 .ic { width: 42px; height: 42px; margin: 8px 0 6px; }
-.range { height: 112px; width: 100%; display: flex; flex-direction: column; align-items: center; font-size: 15px; line-height: 22px; }
+.range { box-sizing: border-box; height: calc(var(--scale) + 44px); width: 100%; display: flex; flex-direction: column; align-items: center; font-size: 15px; line-height: 22px; }
 .hi { font-weight: 600; } .lo { color: var(--secondary-text-color); }
 .bar { background: linear-gradient(var(--hi), var(--lo)); width: 8px; border-radius: 4px; flex: none; }
-.gauge { width: 26px; height: 24px; margin-top: 8px; display: flex; align-items: flex-end; border-bottom: 1.500px solid var(--divider-color, rgba(127,127,127,.3)); }
+.gauge { box-sizing: border-box; width: 26px; height: var(--gauge); margin-top: 8px; display: flex; align-items: flex-end; border-bottom: 1.500px solid var(--divider-color, rgba(127,127,127,.3)); }
 .gauge i { width: 100%; background: #2f95dc; border-radius: 3px 3px 0 0; }
-.mm { margin-top: 5px; font-size: 13px; font-weight: 500; white-space: nowrap; } .mm.none { font-weight: 400; color: var(--secondary-text-color); }
-.pp { font-size: 12px; color: var(--secondary-text-color); }
+.mm { margin-top: 5px; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; } .mm.none { font-weight: 400; color: var(--secondary-text-color); }
+.medium { padding-block: 10px; } .medium .ic { width: 34px; height: 34px; margin: 4px 0 2px; } .medium .gauge { display: none; }
+.small { padding-block: 8px; height: var(--fh); } .small .day { justify-content: space-between; } .small .dd, .small .gauge, .small .bar { display: none; }
+.small .ic { width: 30px; height: 30px; margin: 0; } .small .mm { margin: 0; }
+.small .range { height: 20px; padding: 0 !important; flex-direction: row; justify-content: center; gap: 5px; font-size: 13px; line-height: 20px; }
+.pp { line-height: 16px; font-size: 12px; color: var(--secondary-text-color); }
 .title { padding: 16px 20px 0; font-size: 16px; font-weight: 500; color: var(--primary-text-color); }
 .toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 20px; box-sizing: border-box; font-size: 14px; font-weight: 500; color: var(--primary-text-color); }
 .toggle:focus-visible { outline-offset: -4px; }
@@ -360,7 +385,7 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 
 @container (max-width: 340px) {
   .hero { padding: 14px 14px 13px; } .temp { font-size: 48px; } .big { width: 80px; height: 80px; }
-  .days { padding-inline: 2px; } .mm { font-size: 12px; } .ic { width: 36px; height: 36px; }
+  .days { padding-inline: 2px; } .mm { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { .fold, .toggle svg { transition: none; } .hero .drop, .big.sway { animation: none; } .scene { display: none; } }
 `;
@@ -419,6 +444,12 @@ class WetterKarte extends HTMLElement {
         sensor("wind_sensor"),
         sensor("brightness_sensor"),
         { name: "brightness_max", selector: { number: { min: 0, step: "any", mode: "box" } } },
+        {
+          type: "expandable", name: "size", title: t.form.size, flatten: true,
+          schema: [["forecast_height", FORECAST_HEIGHT], ["current_height", CURRENT_HEIGHT]].map(([name, { min, max }]) => ({
+            name, selector: { number: { min, max, step: 10, mode: "slider", unit_of_measurement: "px" } },
+          })),
+        },
         {
           type: "expandable", name: "rain", title: t.form.rain, flatten: true, expanded: true,
           schema: [
@@ -617,6 +648,8 @@ class WetterKarte extends HTMLElement {
     const [sky1, sky2] = sky(condition || "cloudy", night).map((hex, i) => darken(hex, Math.max(dim, full && i ? 0.22 : 0)));
 
     const hidden = c.hide || [];
+    const currentHeight = heightOf(c.current_height, CURRENT_HEIGHT);
+    const forecastHeight = heightOf(c.forecast_height, FORECAST_HEIGHT);
     const metrics = [
       ["feels_like", t.feels, this._reading(c.feels_like_sensor, w, "apparent_temperature", a.temperature_unit || "°C"), 1],
       ["humidity", t.humidity, this._reading(c.humidity_sensor, w, "humidity", "%"), 0],
@@ -636,8 +669,13 @@ class WetterKarte extends HTMLElement {
     const moonHtml = night && !["fog", "exceptional"].includes(condition)
       ? `<div class="moonlight ${clear ? "" : "dim"}" role="img" aria-label="${t.moon[Math.round(phase / 45) % 8]}">${moon(phase, (this._hass.config?.latitude ?? 0) < 0)}</div>` : "";
     const starry = night && clear;
+    this._sizeCurrent(currentHeight, metrics.length > 0);
+    // Fallstrecke von Regen und Schnee: mindestens so hoch wie das Bild.
+    const fall = full
+      ? Math.max(680, (currentHeight ?? 220) + (forecastHeight ?? FORECAST_HEIGHT.default) + 80)
+      : Math.max(340, (currentHeight ?? 0) + 40);
     const step = Math.min(Math.round(kmh / 10), 8); // Windstufe 0–8 in 10-km/h-Schritten
-    this._put("scene", (starry ? this._stars(full) : "") + moonHtml + (showDrops ? this._drops(condition === "pouring" ? 44 : 26, step, full) : "") + (showFlakes ? this._flakes(condition === "snowy" ? 48 : 20, step, full) : "") + (step >= 2 ? this._gusts(step, full) : ""));
+    this._put("scene", (starry ? this._stars(full) : "") + moonHtml + (showDrops ? this._drops(condition === "pouring" ? 44 : 26, step, fall) : "") + (showFlakes ? this._flakes(condition === "snowy" ? 48 : 20, step, fall) : "") + (step >= 2 ? this._gusts(step, full) : ""));
     this._put("top", `<div class="name">${esc(title)}</div>${this._pill(rain, rainState, t, lang, condition === "snowy")}`);
     this._slots.cur.el.dataset.entity = temp?.id || c.entity;
     this._put("cur", `<div class="temp">${temp ? `${this._fmt(temp.value, 1)}<small>${esc(temp.unit)}</small>` : "–"}</div>
@@ -650,6 +688,38 @@ class WetterKarte extends HTMLElement {
     this._put("metrics", metrics.map(([, label, m, digits]) =>
       `<button data-entity="${esc(m.id)}"><span>${label}</span><b>${this._fmt(m.value, digits)} <small>${esc(m.unit)}</small></b></button>`).join(""));
     if (c.display !== "current") this._put("fc", this._days(a, t, lang));
+  }
+
+  /** Verteilt die eingestellte Höhe des oberen Bereichs. */
+  _sizeCurrent(height, hasMetrics) {
+    const hero = this._slots.hero.el;
+    hero.classList.toggle("sized", height !== null);
+    if (height === null) {
+      hero.classList.remove("low");
+      for (const v of ["--ch", "--pad", "--n-h", "--moon-y"]) this._card.style.removeProperty(v);
+      return;
+    }
+    const pad = height < 200 ? 10 : 16;
+    const free = height - 2 * pad - 28 - 4 - (hasMetrics ? 40 : 0); // Rand, Titelzeile, Abstand, Messwerte
+    hero.classList.toggle("low", free < 76);
+    this._card.style.setProperty("--ch", `${height}px`);
+    this._card.style.setProperty("--pad", `${pad}px`);
+    this._card.style.setProperty("--n-h", `${free}px`);
+    this._card.style.setProperty("--moon-y", `${pad + 32 + free / 2}px`);
+  }
+
+  /** Verteilt die eingestellte Höhe der Vorhersage und lässt bei wenig Platz Teile weg. */
+  _forecastLayout(height, hasProb) {
+    const target = height ?? FORECAST_HEIGHT.default - (hasProb ? 0 : 16);
+    const extra = hasProb ? 16 : 0;
+    const large = target - 219 - extra; // Rest nach Texten, Symbol und Abständen (siehe CSS)
+    const medium = target - 161 - extra;
+    if (large >= 36) {
+      const more = Math.max(large - 68, 0) / 4; // Bei viel Platz wachsen auch die Regenbalken.
+      return { cls: "", scale: large - more, gauge: 24 + more, target };
+    }
+    if (medium >= 24) return { cls: "medium", scale: medium, gauge: 0, target };
+    return { cls: "small", scale: 0, gauge: 0, target };
   }
 
   _pill(rain, state, t, lang, snow) {
@@ -666,11 +736,10 @@ class WetterKarte extends HTMLElement {
   }
 
   /** Regen: mit mehr Wind schräger und schneller. */
-  _drops(n, step, full) {
-    const fall = full ? 680 : 340;
+  _drops(n, step, fall) {
     const dx = ((12 + step * 32) * fall) / 340;
     const tilt = (Math.atan(dx / fall) * 180) / Math.PI;
-    if (full) n = Math.round(n * 1.8);
+    n = Math.round(n * (1 + 0.8 * (fall / 340 - 1)));
     let out = "";
     for (let i = 0; i < n; i++) {
       const dur = (0.8 + ((i * 7) % 10) / 14) * (1 - step * 0.05) * (fall / 340);
@@ -682,11 +751,10 @@ class WetterKarte extends HTMLElement {
   }
 
   /** Schnee: langsam und taumelnd, mit mehr Wind schräger und schneller. */
-  _flakes(n, step, full) {
-    const fall = full ? 680 : 340;
+  _flakes(n, step, fall) {
     const dx = ((10 + step * 50) * fall) / 340;
     // Schräg fallende Flocken verteilen sich auf eine breitere Fläche.
-    n = Math.round(n * (full ? 1.8 : 1) * (1 + dx / 500));
+    n = Math.round(n * (1 + 0.8 * (fall / 340 - 1)) * (1 + dx / 500));
     let out = "";
     for (let i = 0; i < n; i++) {
       const size = 2.5 + ((i * 5) % 7) / 2; // Große Flocken sind näher: heller und schneller.
@@ -725,14 +793,16 @@ class WetterKarte extends HTMLElement {
     const temps = days.flatMap((d) => [d.high, d.low]).filter((v) => v !== null);
     const max = Math.max(...temps);
     const span = Math.max(max - Math.min(...temps), 1);
-    const H = 68; // Pixelhöhe der gemeinsamen Temperaturskala
+    const showProb = !(this._config.hide || []).includes("rain_probability") && days.some((d) => d.prob !== null);
+    const size = this._forecastLayout(heightOf(this._config.forecast_height, FORECAST_HEIGHT), showProb);
+    const H = size.scale; // Pixelhöhe der gemeinsamen Temperaturskala
     const f = (a.temperature_unit || "").includes("F");
     const unit = a.precipitation_unit || "mm";
     const inch = unit === "in";
     const rainMax = Math.max(inch ? 0.4 : 10, ...days.map((d) => d.rain ?? 0));
     const today = dayKey(new Date());
 
-    return `<button class="days" style="--n:${days.length}" data-entity="${esc(this._config.entity)}">${days.map((d) => {
+    return `<button class="days ${size.cls}" style="--n:${days.length};--scale:${size.scale}px;--gauge:${size.gauge}px;--fh:${size.target}px" data-entity="${esc(this._config.entity)}">${days.map((d) => {
       const hi = d.high ?? max;
       const lo = d.low ?? hi;
       const top = ((max - hi) / span) * H;
@@ -742,14 +812,14 @@ class WetterKarte extends HTMLElement {
         <div class="dn">${dayKey(d.date) === today ? t.today : esc(d.date.toLocaleDateString(lang, { weekday: "short" }))}</div>
         <div class="dd">${esc(d.date.toLocaleDateString(lang, { day: "numeric", month: "numeric" }))}</div>
         <div class="ic" title="${esc(t.conditions[d.condition] || "")}">${icon(d.condition)}</div>
-        <div class="range" style="padding-top:${Math.min(top, H - 8).toFixed(1)}px;box-sizing:border-box">
+        <div class="range" style="padding-top:${Math.max(Math.min(top, H - 8), 0).toFixed(1)}px">
           <div class="hi">${d.high === null ? "–" : `${this._fmt(d.high)}°`}</div>
           <div class="bar" style="height:${height.toFixed(1)}px;--hi:${tempColor(hi, f)};--lo:${tempColor(lo, f)}"></div>
           <div class="lo">${d.low === null ? "–" : `${this._fmt(d.low)}°`}</div>
         </div>
         <div class="gauge">${wet ? `<i style="height:${Math.max((d.rain / rainMax) * 100, 8).toFixed(0)}%"></i>` : ""}</div>
         <div class="mm ${wet ? "" : "none"}">${d.rain === null ? "–" : `${this._fmt(d.rain, inch ? 2 : 1)} ${esc(unit)}`}</div>
-        ${d.prob === null || (this._config.hide || []).includes("rain_probability") ? "" : `<div class="pp">${this._fmt(d.prob)} %</div>`}
+        ${showProb ? `<div class="pp">${d.prob === null ? "–" : `${this._fmt(d.prob)} %`}</div>` : ""}
       </div>`;
     }).join("")}</button>`;
   }
