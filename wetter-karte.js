@@ -2,7 +2,7 @@
  * Wetter-Karte für Home Assistant
  * 5-Tage-Vorhersage mit eigenen Sensoren und Regensensor. Keine Abhängigkeiten.
  */
-const VERSION = "1.6.0";
+const VERSION = "1.7.0";
 const DAYS = 5;
 const DISPLAYS = ["all", "collapsible", "current", "forecast"];
 const STYLES = ["standard", "sky"];
@@ -23,8 +23,10 @@ const BLOCKS = {
   moon: { w: [1, 6, 1], h: [1, 8, 3] },
   ...Object.fromEntries(VALUES.map((v) => [v, { w: [1, 6, 1], h: [1, 6, 1] }])),
   forecast: { w: [6, 6, 6], h: [4, 13, 8] },
+  spacer: { w: [1, 6, 1], h: [1, 6, 1] },
   sensor: { w: [1, 6, 2], h: [1, 6, 2] },
 };
+const REPEATABLE = ["sensor", "spacer"]; // Alle anderen Bausteine gibt es nur einmal.
 const VALUE_ICONS = {
   feels_like: "mdi:thermometer", humidity: "mdi:water-percent", wind: "mdi:weather-windy",
   brightness: "mdi:brightness-6", pressure: "mdi:gauge", rain_amount: "mdi:weather-rainy",
@@ -52,13 +54,14 @@ const TEXT = {
     blocks: {
       title: "Name und Regen-Hinweis", temperature: "Temperatur", icon: "Wettersymbol", moon: "Mond",
       feels_like: "Gefühlte Temperatur", humidity: "Luftfeuchtigkeit", wind: "Wind", brightness: "Helligkeit",
-      pressure: "Luftdruck", rain_amount: "Regenmenge heute", forecast: "Vorhersage", sensor: "Eigener Sensor",
+      pressure: "Luftdruck", rain_amount: "Regenmenge heute", forecast: "Vorhersage", spacer: "Abstand", sensor: "Eigener Sensor",
     },
     editor: {
       heading: "Eigene Anordnung",
       intro: "Ordne die Karte aus Bausteinen an: Reihenfolge, Breite und Höhe sind frei wählbar, und du kannst eigene Sensoren hinzufügen.",
       start: "Eigene Anordnung starten", reset: "Zurücksetzen", resetHint: "Entfernt alle Bausteine und stellt die normale Ansicht wieder her.",
-      active: "Bausteine, die in eine Zeile passen, stehen nebeneinander. Die Karte ist 6 Spalten breit.",
+      active: "Ziehe einen Baustein an eine andere Stelle, am Handy vorher kurz gedrückt halten. Tippe ihn an und ziehe am blauen Punkt, um die Größe zu ändern.",
+      stage: "Vorschau zum Bearbeiten", keys: "Pfeiltasten verschieben, Umschalt und Pfeiltasten ändern die Größe",
       onlyForecast: "Bei „Nur Vorhersage“ wird die eigene Anordnung nicht verwendet.",
       up: "nach oben", down: "nach unten", remove: "entfernen", edit: "Größe und Einstellungen",
       width: "Breite", height: "Höhe", add: "Hinzufügen", choose: "Baustein wählen", noForm: "Bitte die Sensoren im Code-Editor eintragen.",
@@ -105,13 +108,14 @@ const TEXT = {
     blocks: {
       title: "Name and rain status", temperature: "Temperature", icon: "Weather icon", moon: "Moon",
       feels_like: "Feels-like temperature", humidity: "Humidity", wind: "Wind", brightness: "Brightness",
-      pressure: "Pressure", rain_amount: "Rain amount today", forecast: "Forecast", sensor: "Your own sensor",
+      pressure: "Pressure", rain_amount: "Rain amount today", forecast: "Forecast", spacer: "Empty space", sensor: "Your own sensor",
     },
     editor: {
       heading: "Custom layout",
       intro: "Arrange the card from blocks: choose their order, width and height, and add your own sensors.",
       start: "Start custom layout", reset: "Reset", resetHint: "Removes all blocks and restores the normal view.",
-      active: "Blocks that fit in a row sit side by side. The card is 6 columns wide.",
+      active: "Drag a block to another place; on a phone, press and hold first. Tap it and drag the blue dot to change its size.",
+      stage: "Editable preview", keys: "arrow keys move, Shift and arrow keys resize",
       onlyForecast: "The custom layout is not used with “Forecast only”.",
       up: "move up", down: "move down", remove: "remove", edit: "size and settings",
       width: "Width", height: "Height", add: "Add", choose: "Choose a block", noForm: "Please enter the sensors in the code editor.",
@@ -833,6 +837,14 @@ class WetterKarte extends HTMLElement {
     return i < 0 ? [this._blocks, []] : [this._blocks.slice(0, i), this._blocks.slice(i + 1)];
   }
 
+  /** Für den Editor: die Elemente der Bausteine in ihrer Reihenfolge. */
+  get blockElements() {
+    const { ga, fc, gb } = this._slots;
+    const [above] = this._splitBlocks();
+    const forecast = above.length < this._blocks.length ? [fc.el] : [];
+    return [...ga.el.children, ...forecast, ...gb.el.children];
+  }
+
   /** Geschätzte Höhe, großzügig gerechnet: Auf schmalen Karten werden kleine Bausteine doppelt so breit. */
   _blocksHeight(blocks) {
     return rowsToPx(Math.ceil(blocks.reduce((sum, b) => sum + Math.max(b.w, 2) * b.h, 0) / COLUMNS) + 2) + 60;
@@ -882,6 +894,8 @@ class WetterKarte extends HTMLElement {
         const label = d.t.moon[Math.round(d.phase / 45) % 8];
         return `${open("div", `moon ${d.clear ? "" : "dim"}`, visible ? `role="img" aria-label="${label}"` : "")}${visible ? moon(d.phase, (this._hass.config?.latitude ?? 0) < 0) : ""}</div>`;
       }
+      case "spacer":
+        return `${open("div", "spacer")}</div>`;
       case "sensor":
         return this._valueBlock(b, open, this._sensor(b, d.t));
       default: {
@@ -1073,6 +1087,22 @@ button:disabled { opacity: .3; cursor: default; }
 .btn { min-height: 44px; padding: 0 16px; font-weight: 500; border: 1px solid var(--divider-color, #ccc); }
 .btn.main { background: var(--primary-color, #03a9f4); border-color: transparent; color: var(--text-primary-color, #fff); }
 .reset { margin-top: 16px; }
+.stage { position: relative; margin-bottom: 16px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.box { position: absolute; box-sizing: border-box; padding: 0; border: 1px dashed #fff; outline: 1px solid rgba(0,0,0,.35); border-radius: 6px; cursor: grab; touch-action: pan-y; font-size: 11px; color: inherit; overflow: visible; }
+.box:hover { background: rgba(255,255,255,.14); }
+.box.on, .box:focus-visible { z-index: 1; border: 1px solid #fff; outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 0; }
+.box.moving { opacity: .45; }
+.box .empty { pointer-events: none; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,.55); color: #fff; }
+.box .empty:empty { display: none; }
+.grip { display: none; position: absolute; right: -14px; bottom: -14px; width: 36px; height: 36px; cursor: nwse-resize; touch-action: none; }
+.grip.v { cursor: ns-resize; right: calc(50% - 18px); }
+.grip::after { content: ""; position: absolute; inset: 10px; border-radius: 50%; background: var(--primary-color, #03a9f4); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.box.on .grip, .box:hover .grip { display: block; }
+.dragging .box:not(.on) .grip { display: none; }
+.dragging, .dragging .box { cursor: grabbing; }
+.line { position: absolute; z-index: 2; background: var(--primary-color, #03a9f4); border-radius: 3px; box-shadow: 0 0 0 1.500px #fff; pointer-events: none; }
+.ghost { position: fixed; z-index: 3; pointer-events: none; max-width: 200px; padding: 8px 14px; border-radius: 8px; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+[hidden] { display: none !important; }
 `;
 const GLYPHS = { up: "m6 15 6-6 6 6", down: "m6 9 6 6 6-6", remove: "M6 6l12 12M18 6 6 18" };
 
@@ -1080,10 +1110,22 @@ class WetterKarteEditor extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.shadowRoot.innerHTML = `<style>${EDITOR_CSS}</style><div class="form"></div><div class="layout"></div>`;
+    this.shadowRoot.innerHTML = `<style>${EDITOR_CSS}</style><div class="form"></div><div class="head"></div><div class="stage" role="group" hidden></div><div class="layout"></div>`;
     this._open = -1;
     const layout = this.shadowRoot.querySelector(".layout");
-    layout.addEventListener("click", (ev) => this._click(ev));
+    for (const el of [layout, this.shadowRoot.querySelector(".head")]) el.addEventListener("click", (ev) => this._click(ev));
+    this._stage = this.shadowRoot.querySelector(".stage");
+    this._stage.addEventListener("pointerdown", (ev) => this._press(ev));
+    this._stage.addEventListener("keydown", (ev) => this._key(ev));
+    // Klicks ohne Zeiger, etwa von einem Screenreader.
+    this._stage.addEventListener("click", (ev) => {
+      const box = ev.target.closest(".box");
+      if (box && ev.detail === 0) this._toggle(Number(box.dataset.i));
+    });
+    this._stage.addEventListener("contextmenu", (ev) => ev.preventDefault());
+    // Solange gezogen wird, darf der Finger die Seite nicht scrollen.
+    this._stage.addEventListener("touchmove", (ev) => { if (this._drag?.active) ev.preventDefault(); }, { passive: false });
+    this._resize = new ResizeObserver(() => this._placeBoxes());
     layout.addEventListener("input", (ev) => {
       if (ev.target.type === "range") ev.target.nextElementSibling.textContent = ev.target.value;
     });
@@ -1099,6 +1141,16 @@ class WetterKarteEditor extends HTMLElement {
     this._hass = hass;
     if (first) this._build();
     for (const form of this.shadowRoot.querySelectorAll("ha-form")) form.hass = hass;
+    if (this._preview) this._preview.hass = hass;
+  }
+
+  connectedCallback() {
+    if (this._preview) this._resize.observe(this._preview);
+  }
+
+  disconnectedCallback() {
+    this._resize.disconnect();
+    this._endDrag();
   }
 
   setConfig(config) {
@@ -1110,6 +1162,7 @@ class WetterKarteEditor extends HTMLElement {
 
   _emit(config) {
     this._config = config;
+    this._syncStage();
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
   }
 
@@ -1117,6 +1170,7 @@ class WetterKarteEditor extends HTMLElement {
     if (!this._hass || !this._config) return;
     this._t = textFor(this._hass.language);
     this._list();
+    this._syncStage();
     if (!customElements.get("ha-form")) {
       // Home Assistant lädt sein Formular erst mit dem ersten eingebauten Editor.
       try {
@@ -1179,8 +1233,12 @@ class WetterKarteEditor extends HTMLElement {
     const { editor: e, blocks: names } = this._t;
     const host = this.shadowRoot.querySelector(".layout");
     const blocks = readBlocks(this._config);
+    const text = !blocks ? e.intro : this._config.display === "forecast" ? e.onlyForecast : e.active;
+    this.shadowRoot.querySelector(".head").innerHTML =
+      `<h3>${e.heading}</h3><p>${text}</p>${blocks ? "" : `<button class="btn main" data-do="start">${e.start}</button>`}`;
+    this._select();
     if (!blocks) {
-      host.innerHTML = `<h3>${e.heading}</h3><p>${e.intro}</p><button class="btn main" data-do="start">${e.start}</button>`;
+      host.innerHTML = "";
       return;
     }
     const act = (what, i, name, disabled = false) =>
@@ -1190,9 +1248,8 @@ class WetterKarteEditor extends HTMLElement {
       return min === max ? "" : `<label class="slider">${label}<input type="range" min="${min}" max="${max}" step="1" value="${b[dim]}" data-i="${i}" data-dim="${dim}"><output>${b[dim]}</output></label>`;
     };
     // Bausteine gibt es je einmal, eigene Sensoren beliebig oft.
-    const free = Object.keys(BLOCKS).filter((type) => type === "sensor" || !blocks.some((b) => b.type === type));
-    host.innerHTML = `<h3>${e.heading}</h3><p>${this._config.display === "forecast" ? e.onlyForecast : e.active}</p>
-      <ul>${blocks.map((b, i) => {
+    const free = Object.keys(BLOCKS).filter((type) => REPEATABLE.includes(type) || !blocks.some((b) => b.type === type));
+    host.innerHTML = `<ul>${blocks.map((b, i) => {
         const name = this._name(b);
         const open = i === this._open;
         return `<li><div class="row"><button class="label" data-do="edit" data-i="${i}" data-k="edit${i}" aria-expanded="${open}" title="${e.edit}"><span>${esc(name)}</span><small>${b.w} × ${b.h}</small></button>
@@ -1233,6 +1290,260 @@ class WetterKarteEditor extends HTMLElement {
     const label = this.shadowRoot.querySelector(`[data-k="edit${i}"]`);
     label.querySelector("span").textContent = this._name(blocks[i]);
     label.querySelector("small").textContent = `${blocks[i].w} × ${blocks[i].h}`;
+  }
+
+  /* --- Vorschau zum Bearbeiten --- */
+
+  /** Zeigt die echte Karte im Editor, darüber liegt für jeden Baustein ein greifbarer Rahmen. */
+  _syncStage(size) {
+    const show = !!this._config.blocks && this._config.display !== "forecast" && !!this._hass;
+    this._stage.hidden = !show;
+    if (!show) return;
+    if (!this._preview) {
+      this._preview = document.createElement("wetter-karte");
+      this._preview.inert = true;
+      this._stage.append(this._preview);
+      this._stage.setAttribute("aria-label", this._t.editor.stage);
+      if (this.isConnected) this._resize.observe(this._preview);
+    }
+    const blocks = readBlocks(this._config);
+    if (size) blocks[size.i] = { ...blocks[size.i], w: size.w, h: size.h };
+    // Eingeklappt ließe sich die Vorhersage nicht bearbeiten.
+    const display = this._config.display === "current" ? "current" : "all";
+    this._preview.setConfig({ ...this._config, blocks, display });
+    this._preview.hass = this._hass;
+    this._placeBoxes();
+  }
+
+  _placeBoxes() {
+    if (this._stage.hidden || !this._config?.blocks) return;
+    const blocks = readBlocks(this._config);
+    let boxes = [...this._stage.querySelectorAll(".box")];
+    if (boxes.length !== blocks.length) {
+      for (const box of boxes) box.remove();
+      boxes = blocks.map(() => {
+        const box = document.createElement("button");
+        box.className = "box";
+        box.innerHTML = '<span class="empty"></span><span class="grip"></span>';
+        this._stage.append(box);
+        return box;
+      });
+    }
+    const origin = this._stage.getBoundingClientRect();
+    const elements = this._preview.blockElements;
+    boxes.forEach((box, i) => {
+      const b = blocks[i];
+      const rect = elements[i]?.getBoundingClientRect();
+      box.dataset.i = i;
+      box.hidden = !rect?.width; // Bei "Nur aktuell" fehlt die Vorhersage.
+      if (box.hidden) return;
+      Object.assign(box.style, {
+        left: `${rect.left - origin.left}px`, top: `${rect.top - origin.top}px`, width: `${rect.width}px`, height: `${rect.height}px`,
+      });
+      box.setAttribute("aria-label", `${this._name(b)}, ${b.w} × ${b.h}. ${this._t.editor.keys}`);
+      // Leere Bausteine (Abstand, tagsüber der Mond) bekommen ihren Namen, damit man sie findet.
+      box.querySelector(".empty").textContent = ["spacer", "moon"].includes(b.type) && !elements[i].childElementCount ? this._name(b) : "";
+      box.querySelector(".grip").classList.toggle("v", BLOCKS[b.type].w[0] === BLOCKS[b.type].w[1]);
+    });
+    this._select();
+  }
+
+  _select() {
+    for (const box of this._stage.querySelectorAll(".box")) box.classList.toggle("on", Number(box.dataset.i) === this._open);
+  }
+
+  _press(ev) {
+    const box = ev.target.closest(".box");
+    if (!box || ev.button !== 0 || this._drag) return;
+    const i = Number(box.dataset.i);
+    const drag = {
+      box, i, id: ev.pointerId, x: ev.clientX, y: ev.clientY, startX: ev.clientX, startY: ev.clientY,
+      resize: !!ev.target.closest(".grip"), touch: ev.pointerType === "touch", active: false,
+      scroller: ev.composedPath().find((el) => el instanceof Element && el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY))
+        || document.scrollingElement,
+      stop: new AbortController(),
+    };
+    this._drag = drag;
+    const options = { signal: drag.stop.signal };
+    window.addEventListener("pointermove", (e) => { if (e.pointerId === drag.id) this._dragMove(e); }, options);
+    window.addEventListener("pointerup", (e) => { if (e.pointerId === drag.id) this._drop(); }, options);
+    window.addEventListener("pointercancel", (e) => { if (e.pointerId === drag.id) this._cancelDrag(); }, options);
+    window.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !drag.active) return;
+      e.preventDefault();
+      e.stopImmediatePropagation(); // Sonst schließt Home Assistant den Dialog.
+      this._cancelDrag();
+    }, { ...options, capture: true });
+    if (drag.resize) this._beginDrag();
+    // Mit dem Finger erst nach kurzem Halten ziehen, sonst ließe sich die Seite nicht mehr scrollen.
+    else if (drag.touch) drag.timer = setTimeout(() => { navigator.vibrate?.(10); this._beginDrag(); }, 250);
+  }
+
+  _beginDrag() {
+    const drag = this._drag;
+    drag.active = true;
+    drag.box.setPointerCapture?.(drag.id);
+    this._stage.classList.add("dragging");
+    if (drag.resize) {
+      this._open = drag.i;
+      this._select();
+      const b = readBlocks(this._config)[drag.i];
+      Object.assign(drag, { w: b.w, h: b.h, fromW: b.w, fromH: b.h, scrollStart: drag.scroller.scrollTop });
+    } else {
+      drag.box.classList.add("moving");
+      drag.line = Object.assign(document.createElement("div"), { className: "line", hidden: true });
+      drag.ghost = Object.assign(document.createElement("div"), { className: "ghost", textContent: this._name(readBlocks(this._config)[drag.i]) });
+      this._stage.append(drag.line, drag.ghost);
+      this._dragUpdate();
+    }
+    const tick = () => {
+      if (this._drag !== drag) return;
+      // Am oberen und unteren Rand weiterscrollen.
+      const view = drag.scroller === document.scrollingElement ? { top: 0, bottom: innerHeight } : drag.scroller.getBoundingClientRect();
+      const top = Math.max(view.top, 0);
+      const bottom = Math.min(view.bottom, innerHeight);
+      const stage = this._stage.getBoundingClientRect(); // Nur scrollen, solange dort noch Vorschau kommt.
+      const speed = drag.y < top + 50 && stage.top < top ? -8 : drag.y > bottom - 50 && (stage.bottom > bottom - 30 || drag.resize) ? 8 : 0;
+      const moved = Math.hypot(drag.x - drag.startX, drag.y - drag.startY) > 6;
+      if (speed && moved) {
+        const before = drag.scroller.scrollTop;
+        drag.scroller.scrollTop += speed;
+        if (drag.scroller.scrollTop !== before) this._dragUpdate();
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  _dragMove(ev) {
+    const drag = this._drag;
+    drag.x = ev.clientX;
+    drag.y = ev.clientY;
+    if (!drag.active) {
+      if (Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < (drag.touch ? 10 : 5)) return;
+      if (drag.touch) {
+        this._endDrag(); // Der Finger scrollt.
+        return;
+      }
+      this._beginDrag();
+    }
+    this._dragUpdate();
+  }
+
+  _dragUpdate() {
+    const drag = this._drag;
+    if (drag.resize) {
+      const { type } = this._config.blocks[drag.i];
+      const column = (this._stage.clientWidth - 32 + GAP) / COLUMNS;
+      const dy = drag.y - drag.startY + drag.scroller.scrollTop - drag.scrollStart;
+      const w = clamp(drag.fromW + (drag.x - drag.startX) / column, BLOCKS[type].w);
+      const h = clamp(drag.fromH + dy / (ROW + GAP), BLOCKS[type].h);
+      if (w === drag.w && h === drag.h) return;
+      Object.assign(drag, { w, h });
+      this._syncStage(drag);
+      return;
+    }
+    drag.ghost.style.left = `${Math.min(drag.x + 14, innerWidth - drag.ghost.offsetWidth - 8)}px`;
+    drag.ghost.style.top = `${drag.y - 48}px`;
+    // position: fixed bezieht sich in Dialogen mit transform nicht auf das Fenster: Versatz ausgleichen.
+    const g = drag.ghost.getBoundingClientRect();
+    const offX = g.left - parseFloat(drag.ghost.style.left);
+    const offY = g.top - parseFloat(drag.ghost.style.top);
+    if (offX || offY) {
+      drag.ghost.style.left = `${parseFloat(drag.ghost.style.left) - offX}px`;
+      drag.ghost.style.top = `${parseFloat(drag.ghost.style.top) - offY}px`;
+    }
+    // Nächster Baustein zum Zeiger; die Linie zeigt, wo losgelassen eingefügt wird.
+    let best = null;
+    for (const box of this._stage.querySelectorAll(".box:not([hidden])")) {
+      const q = box.getBoundingClientRect();
+      const distance = Math.hypot(Math.max(q.left - drag.x, 0, drag.x - q.right), Math.max(q.top - drag.y, 0, drag.y - q.bottom));
+      if (!best || distance < best.distance) best = { box, q, distance };
+    }
+    const origin = this._stage.getBoundingClientRect();
+    const inside = drag.x > origin.left - 60 && drag.x < origin.right + 60 && drag.y > origin.top - 60 && drag.y < origin.bottom + 60;
+    const j = Number(best.box.dataset.i);
+    const wide = readBlocks(this._config)[j].w === COLUMNS;
+    const after = wide ? drag.y > best.q.top + best.q.height / 2 : drag.x > best.q.left + best.q.width / 2;
+    drag.to = inside ? j + (after ? 1 : 0) : null;
+    const same = drag.to === null || drag.to === drag.i || drag.to === drag.i + 1;
+    drag.line.hidden = same;
+    const { q } = best;
+    Object.assign(drag.line.style, wide
+      ? { left: `${q.left - origin.left}px`, top: `${(after ? q.bottom + 1 : q.top - 5) - origin.top}px`, width: `${q.width}px`, height: "4px" }
+      : { left: `${(after ? q.right + 1 : q.left - 5) - origin.left}px`, top: `${q.top - origin.top}px`, width: "4px", height: `${q.height}px` });
+  }
+
+  _drop() {
+    const { active, resize, i, to, w, h, fromW, fromH } = this._drag;
+    this._endDrag();
+    if (!active) {
+      // Nur angetippt: auswählen und die Einstellungen in der Liste öffnen.
+      this._toggle(i);
+    } else if (resize) {
+      if (w !== fromW || h !== fromH) this._change(i, { w, h });
+      this._list();
+    } else if (to !== null) this._move(i, to);
+  }
+
+  _cancelDrag() {
+    const { active, resize } = this._drag;
+    this._endDrag();
+    if (active && resize) this._syncStage();
+  }
+
+  _endDrag() {
+    const drag = this._drag;
+    if (!drag) return;
+    this._drag = null;
+    clearTimeout(drag.timer);
+    drag.stop.abort();
+    drag.box.classList.remove("moving");
+    drag.line?.remove();
+    drag.ghost?.remove();
+    this._stage.classList.remove("dragging");
+  }
+
+  _toggle(i) {
+    this._open = this._open === i ? -1 : i;
+    this._list();
+  }
+
+  /** Fügt Baustein i vor der bisherigen Stelle "to" ein. */
+  _move(i, to) {
+    if (to === i || to === i + 1) return;
+    const blocks = readBlocks(this._config);
+    const [block] = blocks.splice(i, 1);
+    this._open = to > i ? to - 1 : to;
+    blocks.splice(this._open, 0, block);
+    this._emit({ ...this._config, blocks });
+    this._list();
+  }
+
+  _key(ev) {
+    const box = ev.target.closest(".box");
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
+    if (!box || this._drag) return;
+    const i = Number(box.dataset.i);
+    if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      this._toggle(i);
+      return;
+    }
+    if (!step) return;
+    ev.preventDefault();
+    const blocks = readBlocks(this._config);
+    if (ev.shiftKey) {
+      const { type, w, h } = blocks[i];
+      this._open = i;
+      this._change(i, { w: clamp(w + step[0], BLOCKS[type].w), h: clamp(h + step[1], BLOCKS[type].h) });
+      this._list();
+    } else {
+      const forward = step[0] + step[1] > 0;
+      if (forward ? i === blocks.length - 1 : i === 0) return;
+      this._move(i, forward ? i + 2 : i - 1);
+    }
+    this._stage.querySelector(`.box[data-i="${this._open}"]`)?.focus();
   }
 
   _click(ev) {

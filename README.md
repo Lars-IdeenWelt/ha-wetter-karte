@@ -88,7 +88,13 @@ Der Regensensor hat Vorrang vor dem Wetterdienst: Meldet er Regen, zeigt die Kar
 
 ## Eigene Anordnung
 
-Im Editor startet **Eigene Anordnung starten** einen Baukasten: Reihenfolge, Breite und Höhe jedes Bausteins sind einstellbar, eigene Sensoren kommen beliebig oft dazu. **Zurücksetzen** stellt die normale Ansicht wieder her.
+Im Editor startet **Eigene Anordnung starten** einen Baukasten: Reihenfolge, Breite und Höhe jedes Bausteins sind einstellbar, eigene Sensoren kommen beliebig oft dazu.
+
+- **Verschieben:** Baustein in der Vorschau ziehen, am Handy vorher kurz gedrückt halten. Die blaue Linie zeigt, wo er landet.
+- **Größe ändern:** Baustein antippen und am blauen Punkt ziehen.
+- **Tastatur:** Pfeiltasten verschieben, Umschalt + Pfeiltasten ändern die Größe, Escape bricht das Ziehen ab.
+
+**Zurücksetzen** stellt die normale Ansicht wieder her.
 
 ```yaml
 blocks:
@@ -111,7 +117,7 @@ blocks:
     h: 8
 ```
 
-Weitere Bausteine: `moon`, `feels_like`, `humidity`, `wind`, `brightness`, `pressure` und `rain_amount`.
+Weitere Bausteine: `moon`, `feels_like`, `humidity`, `wind`, `brightness`, `pressure`, `rain_amount` und `spacer` (leerer Abstand, beliebig oft).
 
 - Bausteine, die in eine Zeile passen, stehen nebeneinander.
 - Im Stil `standard` liegt das Wetterbild hinter allem, was vor der Vorhersage steht. Im Stil `sky` liegt es hinter der ganzen Karte.
