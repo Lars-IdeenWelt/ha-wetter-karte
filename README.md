@@ -86,6 +86,38 @@ Der Regensensor hat Vorrang vor dem Wetterdienst: Meldet er Regen, zeigt die Kar
 | `current` | Nur aktuelles Wetter |
 | `forecast` | Nur die 5-Tage-Vorhersage |
 
+## Eigene Anordnung
+
+Im Editor startet **Eigene Anordnung starten** einen Baukasten: Reihenfolge, Breite und Höhe jedes Bausteins sind einstellbar, eigene Sensoren kommen beliebig oft dazu. **Zurücksetzen** stellt die normale Ansicht wieder her.
+
+```yaml
+blocks:
+  - type: title          # Name und Regen-Hinweis
+    w: 6                 # Breite in Spalten, die Karte hat 6
+    h: 1                 # Höhe in Zeilen zu je 38 px
+  - type: temperature
+    w: 4
+    h: 3
+  - type: icon
+    w: 2
+    h: 3
+  - type: sensor         # eigener Sensor, beliebig oft
+    entity: sensor.pool_temperatur
+    name: Pool
+    icon: mdi:pool
+    w: 3
+    h: 2
+  - type: forecast
+    h: 8
+```
+
+Weitere Bausteine: `moon`, `feels_like`, `humidity`, `wind`, `brightness`, `pressure` und `rain_amount`.
+
+- Bausteine, die in eine Zeile passen, stehen nebeneinander.
+- Im Stil `standard` liegt das Wetterbild hinter allem, was vor der Vorhersage steht. Im Stil `sky` liegt es hinter der ganzen Karte.
+- Der Mond ist hier ein eigener Baustein. Tagsüber bleibt sein Platz leer.
+- `current_height`, `forecast_height` und `hide` (außer `rain_probability`) gelten nur ohne eigene Anordnung. `display: forecast` ignoriert die Bausteine.
+
 ## Höhe
 
 `forecast_height` und `current_height` legen die Höhe der beiden Bereiche fest, im Editor per Schieberegler. Bei wenig Platz verdichtet sich die Vorhersage: Unter etwa 270 px entfallen die Regenbalken, unter etwa 200 px auch Datum und Temperaturbalken. Temperaturen und Regenmenge bleiben immer sichtbar.

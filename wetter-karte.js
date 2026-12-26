@@ -2,7 +2,7 @@
  * Wetter-Karte für Home Assistant
  * 5-Tage-Vorhersage mit eigenen Sensoren und Regensensor. Keine Abhängigkeiten.
  */
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 const DAYS = 5;
 const DISPLAYS = ["all", "collapsible", "current", "forecast"];
 const STYLES = ["standard", "sky"];
@@ -10,6 +10,25 @@ const HIDEABLE = ["feels_like", "humidity", "wind", "brightness", "pressure", "r
 // Einstellbare Höhen in Pixeln.
 const CURRENT_HEIGHT = { min: 130, max: 400 };
 const FORECAST_HEIGHT = { min: 130, max: 500, default: 303 };
+
+// Bausteine der eigenen Anordnung: erlaubte Breite (Spalten) und Höhe (Zeilen), jeweils [min, max, Standard].
+const COLUMNS = 6;
+const ROW = 32; // Zeilenhöhe und Abstand in Pixeln
+const GAP = 6;
+const VALUES = ["feels_like", "humidity", "wind", "brightness", "pressure", "rain_amount"];
+const BLOCKS = {
+  title: { w: [3, 6, 6], h: [1, 2, 1] },
+  temperature: { w: [2, 6, 3], h: [1, 8, 3] },
+  icon: { w: [1, 6, 2], h: [1, 8, 3] },
+  moon: { w: [1, 6, 1], h: [1, 8, 3] },
+  ...Object.fromEntries(VALUES.map((v) => [v, { w: [1, 6, 1], h: [1, 6, 1] }])),
+  forecast: { w: [6, 6, 6], h: [4, 13, 8] },
+  sensor: { w: [1, 6, 2], h: [1, 6, 2] },
+};
+const VALUE_ICONS = {
+  feels_like: "mdi:thermometer", humidity: "mdi:water-percent", wind: "mdi:weather-windy",
+  brightness: "mdi:brightness-6", pressure: "mdi:gauge", rain_amount: "mdi:weather-rainy",
+};
 
 /* ---------------------------------------------------------------- Texte */
 
@@ -30,7 +49,23 @@ const TEXT = {
       pouring: "Starkregen", rainy: "Regen", snowy: "Schnee", "snowy-rainy": "Schneeregen", sunny: "Sonnig",
       windy: "Windig", "windy-variant": "Windig und bewölkt",
     },
+    blocks: {
+      title: "Name und Regen-Hinweis", temperature: "Temperatur", icon: "Wettersymbol", moon: "Mond",
+      feels_like: "Gefühlte Temperatur", humidity: "Luftfeuchtigkeit", wind: "Wind", brightness: "Helligkeit",
+      pressure: "Luftdruck", rain_amount: "Regenmenge heute", forecast: "Vorhersage", sensor: "Eigener Sensor",
+    },
+    editor: {
+      heading: "Eigene Anordnung",
+      intro: "Ordne die Karte aus Bausteinen an: Reihenfolge, Breite und Höhe sind frei wählbar, und du kannst eigene Sensoren hinzufügen.",
+      start: "Eigene Anordnung starten", reset: "Zurücksetzen", resetHint: "Entfernt alle Bausteine und stellt die normale Ansicht wieder her.",
+      active: "Bausteine, die in eine Zeile passen, stehen nebeneinander. Die Karte ist 6 Spalten breit.",
+      onlyForecast: "Bei „Nur Vorhersage“ wird die eigene Anordnung nicht verwendet.",
+      up: "nach oben", down: "nach unten", remove: "entfernen", edit: "Größe und Einstellungen",
+      width: "Breite", height: "Höhe", add: "Hinzufügen", choose: "Baustein wählen", noForm: "Bitte die Sensoren im Code-Editor eintragen.",
+    },
+    pickSensor: "Sensor wählen",
     form: {
+      sensor_entity: "Sensor", sensor_name: "Name", sensor_icon: "Symbol",
       entity: "Wetter-Entität (Vorhersage)", name: "Name", display: "Anzeige", style: "Stil", hide: "Ausblenden", size: "Höhe", current_height: "Höhe oben (aktuell)", forecast_height: "Höhe der Vorhersage", temperature_sensor: "Außentemperatur",
       rain_sensor: "Regensensor", rain_threshold: "Regen ab Messwert über",
       rain_amount_sensor: "Regenmenge heute", feels_like_sensor: "Gefühlte Temperatur",
@@ -67,7 +102,23 @@ const TEXT = {
       pouring: "Heavy rain", rainy: "Rain", snowy: "Snow", "snowy-rainy": "Sleet", sunny: "Sunny",
       windy: "Windy", "windy-variant": "Windy and cloudy",
     },
+    blocks: {
+      title: "Name and rain status", temperature: "Temperature", icon: "Weather icon", moon: "Moon",
+      feels_like: "Feels-like temperature", humidity: "Humidity", wind: "Wind", brightness: "Brightness",
+      pressure: "Pressure", rain_amount: "Rain amount today", forecast: "Forecast", sensor: "Your own sensor",
+    },
+    editor: {
+      heading: "Custom layout",
+      intro: "Arrange the card from blocks: choose their order, width and height, and add your own sensors.",
+      start: "Start custom layout", reset: "Reset", resetHint: "Removes all blocks and restores the normal view.",
+      active: "Blocks that fit in a row sit side by side. The card is 6 columns wide.",
+      onlyForecast: "The custom layout is not used with “Forecast only”.",
+      up: "move up", down: "move down", remove: "remove", edit: "size and settings",
+      width: "Width", height: "Height", add: "Add", choose: "Choose a block", noForm: "Please enter the sensors in the code editor.",
+    },
+    pickSensor: "Choose a sensor",
     form: {
+      sensor_entity: "Sensor", sensor_name: "Name", sensor_icon: "Icon",
       entity: "Weather entity (forecast)", name: "Name", display: "Display", style: "Style", hide: "Hide", size: "Height", current_height: "Height of the top (current)", forecast_height: "Height of the forecast", temperature_sensor: "Outdoor temperature",
       rain_sensor: "Rain sensor", rain_threshold: "Raining when value is above",
       rain_amount_sensor: "Rain amount today", feels_like_sensor: "Feels-like temperature",
@@ -103,6 +154,25 @@ const num = (v) => {
 const usable = (s) => !!s && s.state !== "unavailable" && s.state !== "unknown";
 /** Eingestellte Höhe im erlaubten Bereich, null ohne Einstellung. */
 const heightOf = (value, { min, max }) => (num(value) === null ? null : Math.min(Math.max(num(value), min), max));
+const clamp = (v, [min, max, def]) => Math.min(Math.max(Math.round(num(v) ?? def), min), max);
+
+/** Bausteine mit gültigen Größen, null ohne eigene Anordnung. */
+const readBlocks = (config) =>
+  config.blocks ? config.blocks.map((b) => ({ ...b, w: clamp(b.w, BLOCKS[b.type].w), h: clamp(b.h, BLOCKS[b.type].h) })) : null;
+const rowsToPx = (h) => h * (ROW + GAP) - GAP;
+
+/** Anfangsanordnung, die der normalen Ansicht entspricht. */
+function defaultBlocks(config, hass) {
+  const block = (type, w = BLOCKS[type].w[2]) => ({ type, w, h: BLOCKS[type].h[2] });
+  const attrs = hass?.states[config.entity]?.attributes || {};
+  const attrOf = { feels_like: "apparent_temperature", humidity: "humidity", wind: "wind_speed", pressure: "pressure" };
+  const values = VALUES.filter((v) => (config[`${v}_sensor`] || num(attrs[attrOf[v]]) !== null) && !(config.hide || []).includes(v));
+  const widths = [[], [6], [3, 3], [2, 2, 2], [2, 1, 1, 2], [2, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1]][values.length];
+  return [block("title"), block("temperature"), block("moon"), block("icon"), ...values.map((v, i) => block(v, widths[i])), block("forecast")];
+}
+
+/** Ungefähre Textbreite in em, damit Werte immer in ihren Baustein passen. */
+const textEm = (text) => [...String(text)].reduce((sum, c) => sum + (/[.,:°'il ]/.test(c) ? 0.3 : /[mwMW%]/.test(c) ? 0.9 : 0.6), 0);
 const dayKey = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 
 const WET = ["rainy", "pouring", "lightning-rainy", "snowy", "snowy-rainy", "hail"];
@@ -344,8 +414,8 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .hero .drop { animation: drip 1.200s ease-in infinite; } .hero .drop:nth-of-type(even) { animation-delay: -.6s; }
 @keyframes drip { 0% { opacity: 0; transform: translateY(-4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(-2px, 5px); } }
 
+.days, .gb { --wk-cloud: #aebccb; --wk-cloud-dark: #8496a9; --wk-moon: #d9b84a; --wk-drop: #2f95dc; --wk-flake: #7fb4dc; }
 .days {
-  --wk-cloud: #aebccb; --wk-cloud-dark: #8496a9; --wk-moon: #d9b84a; --wk-drop: #2f95dc; --wk-flake: #7fb4dc;
   display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); width: 100%; padding: 14px 8px 16px; box-sizing: border-box;
   color: var(--primary-text-color); text-align: center;
 }
@@ -373,11 +443,40 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .fold.closed { grid-template-rows: 0fr; visibility: hidden; }
 .fc { min-height: 0; overflow: hidden; }
 [hidden] { display: none !important; }
+/* Eigene Anordnung: Raster aus 6 Spalten. */
+.hero.blocks { padding: 14px 16px; }
+.hero.blocks > .top, .hero.blocks > .now, .hero.blocks > .metrics { display: none; }
+.grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 32px; gap: 6px; }
+.gb { padding: 6px 16px 16px; color: var(--primary-text-color); }
+.b { container-type: size; min-width: 0; overflow: hidden; grid-column: span var(--w); grid-row: span var(--h); display: flex; }
+.b-title { align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.b-title.tall .name { font-size: 22px; }
+.b-icon, .b-moon { align-items: center; justify-content: center; overflow: visible; }
+.b-icon svg, .b-moon svg { width: min(100cqw, 100cqh); height: min(100cqw, 100cqh); flex: none; }
+.b-moon { --wk-moon: #d2c9a4; } .b-moon svg { width: min(94cqw, 72cqh); height: min(94cqw, 72cqh); }
+.b-moon.dim { opacity: .4; }
+.b-icon.sway svg { animation: sway var(--sway) ease-in-out infinite alternate; }
+.b-temperature { flex-direction: column; justify-content: center; }
+.b-temperature .temp { font-size: min(60cqh, calc(100cqw / var(--em))); }
+.b-temperature .cond { max-width: 100%; margin-top: 2px; font-size: clamp(12px, 15cqh, 24px); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-temperature.one { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; }
+.b-temperature.one .temp { font-size: min(28px, calc(60cqw / var(--em))); } .b-temperature.one .cond { margin: 0; font-size: 14px; }
+.b-val { flex-direction: column; justify-content: center; }
+.b-val span, .b-val b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-val span { font-size: 12px; line-height: 14px; } .b-val b { font-weight: 500; font-size: clamp(9px, calc(100cqw / var(--em)), 14px); line-height: 18px; }
+.b-val small { font-size: .82em; font-weight: 400; }
+.b-val.tall { justify-content: flex-start; } .b-val.tall small { font-size: .55em; }
+.b-val.tall span { display: flex; align-items: center; gap: 5px; font-size: 13px; line-height: 20px; }
+.b-val.tall em { font-style: normal; overflow: hidden; text-overflow: ellipsis; }
+.b-val.tall ha-icon { --mdc-icon-size: 18px; flex: none; }
+.b-val.tall b { font-size: clamp(11px, min(calc(100cqw / var(--em)), calc((100cqh - 20px) * .72)), 56px); line-height: 1.2; }
+@container (max-width: 340px) { .hero.blocks { padding: 12px; } .gb { padding-inline: 12px; } .b-val.w1 { grid-column: span 2; } }
+
 /* Stil "sky": Himmel, Regen und Wind über die ganze Karte. */
 .full { background: linear-gradient(170deg, var(--sky1), var(--sky2)); --primary-text-color: #fff; --secondary-text-color: rgba(255,255,255,.88); --divider-color: rgba(255,255,255,.22); }
 .full .hero { background: none; }
 .full > *:not(.scene) { position: relative; }
-.full .days { --wk-cloud: #fff; --wk-cloud-dark: #cfdbe6; --wk-moon: #f4e7b5; --wk-drop: #a6dcff; --wk-flake: #fff; }
+.full .days, .full .gb { --wk-cloud: #fff; --wk-cloud-dark: #cfdbe6; --wk-moon: #f4e7b5; --wk-drop: #a6dcff; --wk-flake: #fff; }
 .full .bar { background: linear-gradient(color-mix(in srgb, var(--hi) 60%, #fff), color-mix(in srgb, var(--lo) 60%, #fff)); }
 .full .gauge i { background: #a6dcff; }
 .full .toggle { border-top: 1px solid var(--divider-color); }
@@ -387,7 +486,7 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
   .hero { padding: 14px 14px 13px; } .temp { font-size: 48px; } .big { width: 80px; height: 80px; }
   .days { padding-inline: 2px; } .mm { font-size: 12px; }
 }
-@media (prefers-reduced-motion: reduce) { .fold, .toggle svg { transition: none; } .hero .drop, .big.sway { animation: none; } .scene { display: none; } }
+@media (prefers-reduced-motion: reduce) { .fold, .toggle svg { transition: none; } .hero .drop, .big.sway, .b-icon.sway svg { animation: none; } .scene { display: none; } }
 `;
 
 /* ---------------------------------------------------------------- Karte */
@@ -398,13 +497,13 @@ class WetterKarte extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this.shadowRoot.innerHTML = `<style>${CSS}</style><ha-card>
       <div class="hero"><div class="scene"></div><div class="top"></div>
-        <div class="now"><button class="cur"></button><div class="big"></div></div><div class="metrics"></div></div>
+        <div class="now"><button class="cur"></button><div class="big"></div></div><div class="metrics"></div><div class="grid ga" hidden></div></div>
       <div class="title" hidden></div>
       <button class="toggle" aria-expanded="false" hidden><span class="tl"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-      <div class="fold"><div class="fc"></div></div></ha-card>`;
+      <div class="fold"><div class="fc"></div></div><div class="grid gb" hidden></div></ha-card>`;
     this._card = this.shadowRoot.querySelector("ha-card");
     this._slots = {};
-    for (const n of ["hero", "scene", "top", "cur", "big", "metrics", "title", "toggle", "tl", "fold", "fc"]) this._slots[n] = { el: this._card.querySelector(`.${n}`), html: "" };
+    for (const n of ["hero", "scene", "top", "cur", "big", "metrics", "title", "toggle", "tl", "fold", "fc", "ga", "gb"]) this._slots[n] = { el: this._card.querySelector(`.${n}`), html: "" };
     this._open = false;
     this._slots.toggle.el.addEventListener("click", () => { this._open = !this._open; this._layout(); });
     this._card.addEventListener("click", (ev) => {
@@ -415,6 +514,10 @@ class WetterKarte extends HTMLElement {
 
   static getStubConfig(hass) {
     return { entity: Object.keys(hass?.states || {}).find((id) => id.startsWith("weather.")) || "" };
+  }
+
+  static getConfigElement() {
+    return document.createElement("wetter-karte-editor");
   }
 
   static getConfigForm() {
@@ -474,7 +577,13 @@ class WetterKarte extends HTMLElement {
     if (config.display && !DISPLAYS.includes(config.display)) throw new Error(`„display“ muss einer dieser Werte sein: ${DISPLAYS.join(", ")}`);
     if (config.style && !STYLES.includes(config.style)) throw new Error(`„style“ muss einer dieser Werte sein: ${STYLES.join(", ")}`);
     if (config.hide && !Array.isArray(config.hide)) throw new Error("„hide“ muss eine Liste sein, z. B. [pressure, humidity]");
+    if (config.blocks) {
+      if (!Array.isArray(config.blocks)) throw new Error("„blocks“ muss eine Liste sein");
+      const wrong = config.blocks.find((b) => !BLOCKS[b?.type]);
+      if (wrong !== undefined) throw new Error(`Unbekannter Baustein „${wrong?.type}“. Möglich sind: ${Object.keys(BLOCKS).join(", ")}`);
+    }
     this._config = { ...config };
+    this._blocks = readBlocks(config);
     this._sig = null;
     this._update();
   }
@@ -484,7 +593,12 @@ class WetterKarte extends HTMLElement {
     this._update();
   }
 
-  getCardSize() { return { current: 4, collapsible: 5, forecast: 5 }[this._config?.display] || 8; }
+  getCardSize() {
+    if (this._blocks && this._config.display !== "forecast") {
+      return Math.max(Math.ceil((this._blocks.reduce((sum, b) => sum + b.w * b.h, 0) / COLUMNS) * 0.76), 1);
+    }
+    return { current: 4, collapsible: 5, forecast: 5 }[this._config?.display] || 8;
+  }
   getGridOptions() { return { columns: 12, min_columns: 6 }; }
 
   connectedCallback() {
@@ -543,13 +657,18 @@ class WetterKarte extends HTMLElement {
 
   /* --- Darstellung --- */
 
+  _showsForecast() {
+    const { display } = this._config;
+    return display === "forecast" || (display !== "current" && (!this._blocks || this._blocks.some((b) => b.type === "forecast")));
+  }
+
   _update() {
     if (!this._config || !this._hass) return;
-    if (this._config.display === "current") this._unsubscribe();
+    if (!this._showsForecast()) this._unsubscribe();
     else if (this._config.entity) this._subscribe();
     const c = this._config;
     const s = this._hass.states;
-    const deps = [c.entity, c.temperature_sensor, c.rain_sensor, c.rain_amount_sensor, c.feels_like_sensor, c.humidity_sensor, c.wind_sensor, c.pressure_sensor, c.brightness_sensor]
+    const deps = [c.entity, c.temperature_sensor, c.rain_sensor, c.rain_amount_sensor, c.feels_like_sensor, c.humidity_sensor, c.wind_sensor, c.pressure_sensor, c.brightness_sensor, ...(this._blocks || []).map((b) => b.entity)]
       .map((id) => (id ? s[id] : undefined));
     const sig = [...deps, s["sun.sun"]?.state, s["sun.sun"]?.attributes?.elevation, this._forecast, this._error, this._hass.locale, dayKey(new Date()), new Date().getHours()];
     if (this._sig && sig.every((v, i) => v === this._sig[i])) return;
@@ -584,7 +703,11 @@ class WetterKarte extends HTMLElement {
 
   /** Blendet die Bereiche passend zur Option "display" ein und aus. */
   _layout(missing = false) {
-    const mode = missing ? "forecast" : this._config.display || "all";
+    let mode = missing ? "forecast" : this._config.display || "all";
+    if (!missing && !this._showsForecast()) mode = "current";
+    const blocks = !!this._blocks && mode !== "forecast";
+    this._slots.hero.el.classList.toggle("blocks", blocks);
+    this._slots.ga.el.hidden = this._slots.gb.el.hidden = !blocks;
     const { hero, scene, title, toggle, fold } = this._slots;
     const full = !missing && this._config.style === "sky";
     this._card.classList.toggle("full", full);
@@ -650,7 +773,7 @@ class WetterKarte extends HTMLElement {
     const hidden = c.hide || [];
     const currentHeight = heightOf(c.current_height, CURRENT_HEIGHT);
     const forecastHeight = heightOf(c.forecast_height, FORECAST_HEIGHT);
-    const metrics = [
+    const values = [
       ["feels_like", t.feels, this._reading(c.feels_like_sensor, w, "apparent_temperature", a.temperature_unit || "°C"), 1],
       ["humidity", t.humidity, this._reading(c.humidity_sensor, w, "humidity", "%"), 0],
       ["wind", t.wind, wind, 0],
@@ -658,7 +781,8 @@ class WetterKarte extends HTMLElement {
       ["pressure", t.pressure, this._reading(c.pressure_sensor, w, "pressure", a.pressure_unit), 0],
       // Liefert der Regensensor selbst eine Menge, wird sie hier gezeigt.
       ["rain_amount", t.rainToday, this._reading(c.rain_amount_sensor || (rain.total ? c.rain_sensor : null), w, null, "mm"), 1],
-    ].filter(([key, , value]) => value && !hidden.includes(key));
+    ];
+    const metrics = values.filter(([key, , value]) => value && !hidden.includes(key));
 
     const title = c.name ?? a.friendly_name ?? "";
     this._card.style.setProperty("--sky1", sky1);
@@ -669,13 +793,20 @@ class WetterKarte extends HTMLElement {
     const moonHtml = night && !["fog", "exceptional"].includes(condition)
       ? `<div class="moonlight ${clear ? "" : "dim"}" role="img" aria-label="${t.moon[Math.round(phase / 45) % 8]}">${moon(phase, (this._hass.config?.latitude ?? 0) < 0)}</div>` : "";
     const starry = night && clear;
-    this._sizeCurrent(currentHeight, metrics.length > 0);
+    const step = Math.min(Math.round(kmh / 10), 8); // Windstufe 0–8 in 10-km/h-Schritten
+    const custom = !!this._blocks && c.display !== "forecast";
+    if (custom) {
+      this._renderBlocks({
+        t, title, temp, condition, night, step, phase, clear, values,
+        pill: this._pill(rain, rainState, t, lang, condition === "snowy"),
+      });
+    }
+    this._sizeCurrent(custom ? null : currentHeight, metrics.length > 0);
     // Fallstrecke von Regen und Schnee: mindestens so hoch wie das Bild.
     const fall = full
-      ? Math.max(680, (currentHeight ?? 220) + (forecastHeight ?? FORECAST_HEIGHT.default) + 80)
-      : Math.max(340, (currentHeight ?? 0) + 40);
-    const step = Math.min(Math.round(kmh / 10), 8); // Windstufe 0–8 in 10-km/h-Schritten
-    this._put("scene", (starry ? this._stars(full) : "") + moonHtml + (showDrops ? this._drops(condition === "pouring" ? 44 : 26, step, fall) : "") + (showFlakes ? this._flakes(condition === "snowy" ? 48 : 20, step, fall) : "") + (step >= 2 ? this._gusts(step, full) : ""));
+      ? Math.max(680, (custom ? this._blocksHeight(this._blocks) : (currentHeight ?? 220) + (forecastHeight ?? FORECAST_HEIGHT.default)) + 80)
+      : Math.max(340, (custom ? this._blocksHeight(this._splitBlocks()[0]) : currentHeight ?? 0) + 40);
+    this._put("scene", (starry ? this._stars(full) : "") + (custom ? "" : moonHtml) + (showDrops ? this._drops(condition === "pouring" ? 44 : 26, step, fall) : "") + (showFlakes ? this._flakes(condition === "snowy" ? 48 : 20, step, fall) : "") + (step >= 2 ? this._gusts(step, full) : ""));
     this._put("top", `<div class="name">${esc(title)}</div>${this._pill(rain, rainState, t, lang, condition === "snowy")}`);
     this._slots.cur.el.dataset.entity = temp?.id || c.entity;
     this._put("cur", `<div class="temp">${temp ? `${this._fmt(temp.value, 1)}<small>${esc(temp.unit)}</small>` : "–"}</div>
@@ -687,7 +818,99 @@ class WetterKarte extends HTMLElement {
     this._slots.metrics.el.classList.toggle("few", metrics.length < 4);
     this._put("metrics", metrics.map(([, label, m, digits]) =>
       `<button data-entity="${esc(m.id)}"><span>${label}</span><b>${this._fmt(m.value, digits)} <small>${esc(m.unit)}</small></b></button>`).join(""));
-    if (c.display !== "current") this._put("fc", this._days(a, t, lang));
+    if (this._showsForecast()) this._put("fc", this._days(a, t, lang));
+  }
+
+  /** Höhe der Vorhersage aus dem Baustein oder der Option forecast_height. */
+  _forecastHeight() {
+    const block = this._config.display !== "forecast" && this._blocks?.find((b) => b.type === "forecast");
+    return block ? rowsToPx(block.h) : heightOf(this._config.forecast_height, FORECAST_HEIGHT);
+  }
+
+  /** Bausteine vor und nach der Vorhersage. Die vorderen stehen im Wetterbild. */
+  _splitBlocks() {
+    const i = this._blocks.findIndex((b) => b.type === "forecast");
+    return i < 0 ? [this._blocks, []] : [this._blocks.slice(0, i), this._blocks.slice(i + 1)];
+  }
+
+  /** Geschätzte Höhe, großzügig gerechnet: Auf schmalen Karten werden kleine Bausteine doppelt so breit. */
+  _blocksHeight(blocks) {
+    return rowsToPx(Math.ceil(blocks.reduce((sum, b) => sum + Math.max(b.w, 2) * b.h, 0) / COLUMNS) + 2) + 60;
+  }
+
+  _renderBlocks(data) {
+    const [above, below] = this._splitBlocks();
+    this._slots.hero.el.hidden = !above.length;
+    this._slots.gb.el.hidden = !below.length;
+    this._putBlocks(this._slots.ga, above.map((b) => this._block(b, data)));
+    this._putBlocks(this._slots.gb, below.map((b) => this._block(b, data)));
+  }
+
+  /** Ersetzt nur geänderte Bausteine, damit Animationen in den anderen weiterlaufen. */
+  _putBlocks(slot, list) {
+    const old = slot.list || [];
+    if (old.length !== list.length) slot.el.innerHTML = list.join("");
+    else {
+      list.forEach((html, i) => {
+        if (html === old[i]) return;
+        const tpl = document.createElement("template");
+        tpl.innerHTML = html;
+        slot.el.children[i].replaceWith(tpl.content.firstElementChild);
+      });
+    }
+    slot.list = list;
+  }
+
+  _block(b, d) {
+    const open = (tag, cls, attrs = "", style = "") =>
+      `<${tag} class="b b-${cls} w${b.w} ${b.h > 1 ? "tall" : "one"}" style="--w:${b.w};--h:${b.h};${style}" ${attrs}>`;
+    const entity = (id) => `data-entity="${esc(id)}"`;
+    switch (b.type) {
+      case "title":
+        return `${open("div", "title")}<div class="name">${esc(d.title)}</div>${d.pill}</div>`;
+      case "temperature": {
+        const value = d.temp ? this._fmt(d.temp.value, 1) : "–";
+        const unit = d.temp?.unit || "";
+        const em = (textEm(value) + textEm(unit) * 0.42 + 0.1).toFixed(2);
+        return `${open("button", "temperature", entity(d.temp?.id || this._config.entity), `--em:${em}`)}
+          <div class="temp">${value}<small>${esc(unit)}</small></div><div class="cond">${d.condition ? esc(d.t.conditions[d.condition]) : "–"}</div></button>`;
+      }
+      case "icon":
+        return `${open("div", `icon ${d.step >= 2 ? "sway" : ""}`, "", `--sway:${(3.4 - d.step * 0.3).toFixed(1)}s`)}${icon(d.condition || "cloudy", d.night)}</div>`;
+      case "moon": {
+        const visible = d.night && !["fog", "exceptional"].includes(d.condition);
+        const label = d.t.moon[Math.round(d.phase / 45) % 8];
+        return `${open("div", `moon ${d.clear ? "" : "dim"}`, visible ? `role="img" aria-label="${label}"` : "")}${visible ? moon(d.phase, (this._hass.config?.latitude ?? 0) < 0) : ""}</div>`;
+      }
+      case "sensor":
+        return this._valueBlock(b, open, this._sensor(b, d.t));
+      default: {
+        const [, label, m, digits] = d.values.find(([key]) => key === b.type);
+        return this._valueBlock(b, open, {
+          id: m?.id || this._config.entity, label, icon: VALUE_ICONS[b.type], value: m ? this._fmt(m.value, digits) : "–", unit: m?.unit || "",
+        });
+      }
+    }
+  }
+
+  _valueBlock(b, open, v) {
+    const em = (textEm(v.value) + (v.unit ? 0.3 + textEm(v.unit) * (b.h > 1 ? 0.55 : 0.82) : 0) + 0.1).toFixed(2);
+    const label = b.h > 1 ? `${v.icon ? `<ha-icon icon="${esc(v.icon)}"></ha-icon>` : ""}<em>${esc(v.label)}</em>` : esc(v.label);
+    return `${open("button", "val", v.id ? `data-entity="${esc(v.id)}"` : "", `--em:${em}`)}<span>${label}</span><b>${esc(v.value)}${v.unit ? ` <small>${esc(v.unit)}</small>` : ""}</b></button>`;
+  }
+
+  /** Name, Symbol und formatierter Wert eines eigenen Sensors. */
+  _sensor(b, t) {
+    const state = this._hass.states[b.entity];
+    const label = b.name || state?.attributes.friendly_name || b.entity || t.pickSensor;
+    const result = { id: state ? b.entity : "", label, icon: b.icon || state?.attributes.icon || "", value: "–", unit: "" };
+    if (!usable(state)) return result;
+    result.unit = state.attributes.unit_of_measurement || "";
+    const text = this._hass.formatEntityState?.(state);
+    if (text) result.value = result.unit && text.endsWith(result.unit) ? text.slice(0, -result.unit.length).trim() : text;
+    else result.value = num(state.state) !== null ? this._fmt(num(state.state), 2) : state.state;
+    if (text && !text.endsWith(result.unit)) result.unit = "";
+    return result;
   }
 
   /** Verteilt die eingestellte Höhe des oberen Bereichs. */
@@ -794,7 +1017,7 @@ class WetterKarte extends HTMLElement {
     const max = Math.max(...temps);
     const span = Math.max(max - Math.min(...temps), 1);
     const showProb = !(this._config.hide || []).includes("rain_probability") && days.some((d) => d.prob !== null);
-    const size = this._forecastLayout(heightOf(this._config.forecast_height, FORECAST_HEIGHT), showProb);
+    const size = this._forecastLayout(this._forecastHeight(), showProb);
     const H = size.scale; // Pixelhöhe der gemeinsamen Temperaturskala
     const f = (a.temperature_unit || "").includes("F");
     const unit = a.precipitation_unit || "mm";
@@ -825,6 +1048,248 @@ class WetterKarte extends HTMLElement {
   }
 }
 
+/* --------------------------------------------------------------- Editor */
+
+const EDITOR_CSS = `
+:host { display: block; }
+h3 { margin: 24px 0 4px; font-size: 16px; font-weight: 500; }
+p { margin: 0 0 12px; font-size: 14px; line-height: 1.450; color: var(--secondary-text-color); }
+ul { list-style: none; margin: 0 0 12px; padding: 0; }
+li { border: 1px solid var(--divider-color, #ccc); border-radius: 10px; margin-bottom: 6px; }
+.row { display: flex; align-items: center; min-height: 48px; }
+.row .label { flex: 1; min-width: 0; height: 48px; padding: 0 12px; text-align: left; display: flex; align-items: center; gap: 8px; }
+.row .label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .label small { flex: none; margin-left: auto; color: var(--secondary-text-color); font-size: 13px; }
+button { font: inherit; font-size: 14px; color: var(--primary-text-color); background: none; border: 0; cursor: pointer; border-radius: 8px; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); outline-offset: 1px; }
+button:disabled { opacity: .3; cursor: default; }
+.act { width: 40px; height: 44px; flex: none; display: grid; place-items: center; }
+.act svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.detail { padding: 4px 12px 14px; }
+.slider { display: grid; grid-template-columns: 56px 1fr 24px; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
+.slider input { width: 100%; accent-color: var(--primary-color, #03a9f4); } .slider output { text-align: right; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.bar select { flex: 1 1 180px; min-height: 44px; padding: 0 10px; font: inherit; font-size: 14px; border-radius: 8px; border: 1px solid var(--divider-color, #ccc); color: var(--primary-text-color); background: var(--card-background-color, #fff); }
+.btn { min-height: 44px; padding: 0 16px; font-weight: 500; border: 1px solid var(--divider-color, #ccc); }
+.btn.main { background: var(--primary-color, #03a9f4); border-color: transparent; color: var(--text-primary-color, #fff); }
+.reset { margin-top: 16px; }
+`;
+const GLYPHS = { up: "m6 15 6-6 6 6", down: "m6 9 6 6 6-6", remove: "M6 6l12 12M18 6 6 18" };
+
+class WetterKarteEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.shadowRoot.innerHTML = `<style>${EDITOR_CSS}</style><div class="form"></div><div class="layout"></div>`;
+    this._open = -1;
+    const layout = this.shadowRoot.querySelector(".layout");
+    layout.addEventListener("click", (ev) => this._click(ev));
+    layout.addEventListener("input", (ev) => {
+      if (ev.target.type === "range") ev.target.nextElementSibling.textContent = ev.target.value;
+    });
+    layout.addEventListener("change", (ev) => {
+      if (ev.target.type !== "range") return;
+      const { i, dim } = ev.target.dataset;
+      this._change(Number(i), { [dim]: Number(ev.target.value) });
+    });
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) this._build();
+    for (const form of this.shadowRoot.querySelectorAll("ha-form")) form.hass = hass;
+  }
+
+  setConfig(config) {
+    // Eigene Änderungen kommen als neue Konfiguration zurück: nicht neu aufbauen, sonst geht der Fokus verloren.
+    if (this._config && JSON.stringify(config) === JSON.stringify(this._config)) return;
+    this._config = config;
+    this._build();
+  }
+
+  _emit(config) {
+    this._config = config;
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+
+  async _build() {
+    if (!this._hass || !this._config) return;
+    this._t = textFor(this._hass.language);
+    this._list();
+    if (!customElements.get("ha-form")) {
+      // Home Assistant lädt sein Formular erst mit dem ersten eingebauten Editor.
+      try {
+        const helpers = await window.loadCardHelpers?.();
+        const card = await helpers?.createCardElement({ type: "button" });
+        await card?.constructor.getConfigElement?.();
+      } catch (err) {
+        console.warn("wetter-karte: Formular konnte nicht geladen werden", err);
+      }
+    }
+    this._general();
+  }
+
+  _makeForm(schema, data, onChange) {
+    const form = document.createElement("ha-form");
+    form.hass = this._hass;
+    form.schema = schema;
+    form.data = data;
+    form.computeLabel = (s) => this._t.form[s.name];
+    form.computeHelper = (s) => this._t.help[s.name];
+    form.addEventListener("value-changed", (ev) => {
+      ev.stopPropagation();
+      form.data = ev.detail.value;
+      onChange(ev.detail.value);
+    });
+    return form;
+  }
+
+  /** Allgemeine Einstellungen. Mit eigener Anordnung entfallen die Felder, die dort die Bausteine regeln. */
+  _general() {
+    const blocks = !!this._config.blocks;
+    let { schema } = customElements.get("wetter-karte").getConfigForm();
+    if (blocks) {
+      schema = schema.filter((s) => s.name !== "size").map((s) => {
+        if (s.name !== "hide") return s;
+        const { select } = s.selector;
+        return { ...s, selector: { select: { ...select, options: select.options.filter((o) => o.value === "rain_probability") } } };
+      });
+    }
+    const host = this.shadowRoot.querySelector(".form");
+    if (this._form && this._formBlocks === blocks) {
+      this._form.data = this._config;
+      return;
+    }
+    this._formBlocks = blocks;
+    this._form = this._makeForm(schema, this._config, (value) => {
+      const display = this._config.display;
+      this._emit({ ...value, ...(this._config.blocks ? { blocks: this._config.blocks } : {}) });
+      if (value.display !== display) this._list();
+    });
+    host.replaceChildren(this._form);
+  }
+
+  _name(b) {
+    if (b.type !== "sensor") return this._t.blocks[b.type];
+    return b.name || this._hass.states[b.entity]?.attributes.friendly_name || b.entity || this._t.blocks.sensor;
+  }
+
+  _list(focus) {
+    const { editor: e, blocks: names } = this._t;
+    const host = this.shadowRoot.querySelector(".layout");
+    const blocks = readBlocks(this._config);
+    if (!blocks) {
+      host.innerHTML = `<h3>${e.heading}</h3><p>${e.intro}</p><button class="btn main" data-do="start">${e.start}</button>`;
+      return;
+    }
+    const act = (what, i, name, disabled = false) =>
+      `<button class="act" data-do="${what}" data-i="${i}" data-k="${what}${i}" aria-label="${esc(name)} ${e[what]}" title="${e[what]}" ${disabled ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPHS[what]}"/></svg></button>`;
+    const slider = (i, b, dim, label) => {
+      const [min, max] = BLOCKS[b.type][dim];
+      return min === max ? "" : `<label class="slider">${label}<input type="range" min="${min}" max="${max}" step="1" value="${b[dim]}" data-i="${i}" data-dim="${dim}"><output>${b[dim]}</output></label>`;
+    };
+    // Bausteine gibt es je einmal, eigene Sensoren beliebig oft.
+    const free = Object.keys(BLOCKS).filter((type) => type === "sensor" || !blocks.some((b) => b.type === type));
+    host.innerHTML = `<h3>${e.heading}</h3><p>${this._config.display === "forecast" ? e.onlyForecast : e.active}</p>
+      <ul>${blocks.map((b, i) => {
+        const name = this._name(b);
+        const open = i === this._open;
+        return `<li><div class="row"><button class="label" data-do="edit" data-i="${i}" data-k="edit${i}" aria-expanded="${open}" title="${e.edit}"><span>${esc(name)}</span><small>${b.w} × ${b.h}</small></button>
+          ${act("up", i, name, i === 0)}${act("down", i, name, i === blocks.length - 1)}${act("remove", i, name)}</div>
+          ${open ? `<div class="detail"><div class="sensor"></div>${slider(i, b, "w", e.width)}${slider(i, b, "h", e.height)}</div>` : ""}</li>`;
+      }).join("")}</ul>
+      <div class="bar"><select aria-label="${e.choose}">${free.reverse().map((type) => `<option value="${type}">${names[type]}</option>`).join("")}</select><button class="btn main" data-do="add" data-k="add">${e.add}</button></div>
+      <div class="reset"><button class="btn" data-do="reset">${e.reset}</button><p>${e.resetHint}</p></div>`;
+    const open = blocks[this._open];
+    if (open?.type === "sensor") this._sensorForm(host.querySelector(".sensor"), this._open, open);
+    if (focus) {
+      const el = host.querySelector(`[data-k="${focus}"]`);
+      (el?.disabled ? el.parentNode.querySelector(".label") : el)?.focus();
+    }
+  }
+
+  _sensorForm(host, i, b) {
+    if (!customElements.get("ha-form")) {
+      host.textContent = this._t.editor.noForm;
+      return;
+    }
+    const schema = [
+      { name: "sensor_entity", required: true, selector: { entity: {} } },
+      { name: "sensor_name", selector: { text: {} } },
+      { name: "sensor_icon", selector: { icon: {} } },
+    ];
+    const data = { sensor_entity: b.entity, sensor_name: b.name, sensor_icon: b.icon };
+    host.append(this._makeForm(schema, data, (v) =>
+      this._change(i, { entity: v.sensor_entity || undefined, name: v.sensor_name || undefined, icon: v.sensor_icon || undefined })));
+  }
+
+  /** Ändert einen Baustein, ohne die Liste neu aufzubauen. */
+  _change(i, patch) {
+    const blocks = readBlocks(this._config);
+    blocks[i] = { ...blocks[i], ...patch };
+    for (const key of Object.keys(blocks[i])) if (blocks[i][key] === undefined) delete blocks[i][key];
+    this._emit({ ...this._config, blocks });
+    const label = this.shadowRoot.querySelector(`[data-k="edit${i}"]`);
+    label.querySelector("span").textContent = this._name(blocks[i]);
+    label.querySelector("small").textContent = `${blocks[i].w} × ${blocks[i].h}`;
+  }
+
+  _click(ev) {
+    const button = ev.target.closest("[data-do]");
+    if (!button) return;
+    const i = Number(button.dataset.i);
+    const blocks = readBlocks(this._config) || [];
+    let focus;
+    switch (button.dataset.do) {
+      case "edit":
+        this._open = this._open === i ? -1 : i;
+        this._list(`edit${i}`);
+        return;
+      case "start":
+        this._emit({ ...this._config, blocks: defaultBlocks(this._config, this._hass) });
+        this._general();
+        focus = "edit0";
+        break;
+      case "reset": {
+        const { blocks: _, ...rest } = this._config;
+        this._open = -1;
+        this._emit(rest);
+        this._general();
+        break;
+      }
+      case "up":
+      case "down": {
+        const j = button.dataset.do === "up" ? i - 1 : i + 1;
+        [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+        if (this._open === i) this._open = j;
+        else if (this._open === j) this._open = i;
+        this._emit({ ...this._config, blocks });
+        focus = `${button.dataset.do}${j}`;
+        break;
+      }
+      case "remove":
+        blocks.splice(i, 1);
+        this._open = this._open === i ? -1 : this._open > i ? this._open - 1 : this._open;
+        this._emit({ ...this._config, blocks });
+        focus = blocks.length ? `edit${Math.min(i, blocks.length - 1)}` : "add";
+        break;
+      case "add": {
+        const type = this.shadowRoot.querySelector("select").value;
+        blocks.push({ type, w: BLOCKS[type].w[2], h: BLOCKS[type].h[2] });
+        this._open = blocks.length - 1;
+        this._emit({ ...this._config, blocks });
+        focus = `edit${this._open}`;
+        break;
+      }
+      default:
+        return;
+    }
+    this._list(focus);
+  }
+}
+
+if (!customElements.get("wetter-karte-editor")) customElements.define("wetter-karte-editor", WetterKarteEditor);
 if (!customElements.get("wetter-karte")) {
   customElements.define("wetter-karte", WetterKarte);
   window.customCards = window.customCards || [];
