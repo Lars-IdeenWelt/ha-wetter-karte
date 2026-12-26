@@ -119,6 +119,7 @@ blocks:
 
 Weitere Bausteine: `moon`, `feels_like`, `humidity`, `wind`, `brightness`, `pressure`, `rain_amount` und `spacer` (leerer Abstand, beliebig oft).
 
+- Ab Breite 2 und Höhe 3 zeigen eigene Sensoren und Messwerte mit eigenem Sensor den Verlauf der letzten 24 Stunden mit kleinstem und größtem Wert. `graph: false` schaltet ihn ab.
 - Bausteine, die in eine Zeile passen, stehen nebeneinander.
 - Im Stil `standard` liegt das Wetterbild hinter allem, was vor der Vorhersage steht. Im Stil `sky` liegt es hinter der ganzen Karte.
 - Der Mond ist hier ein eigener Baustein. Tagsüber bleibt sein Platz leer.

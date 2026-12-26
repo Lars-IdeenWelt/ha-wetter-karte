@@ -2,7 +2,7 @@
  * Wetter-Karte für Home Assistant
  * 5-Tage-Vorhersage mit eigenen Sensoren und Regensensor. Keine Abhängigkeiten.
  */
-const VERSION = "1.7.0";
+const VERSION = "1.8.0";
 const DAYS = 5;
 const DISPLAYS = ["all", "collapsible", "current", "forecast"];
 const STYLES = ["standard", "sky"];
@@ -68,7 +68,7 @@ const TEXT = {
     },
     pickSensor: "Sensor wählen",
     form: {
-      sensor_entity: "Sensor", sensor_name: "Name", sensor_icon: "Symbol",
+      sensor_entity: "Sensor", sensor_name: "Name", sensor_icon: "Symbol", sensor_graph: "Verlauf der letzten 24 Stunden",
       entity: "Wetter-Entität (Vorhersage)", name: "Name", display: "Anzeige", style: "Stil", hide: "Ausblenden", size: "Höhe", current_height: "Höhe oben (aktuell)", forecast_height: "Höhe der Vorhersage", temperature_sensor: "Außentemperatur",
       rain_sensor: "Regensensor", rain_threshold: "Regen ab Messwert über",
       rain_amount_sensor: "Regenmenge heute", feels_like_sensor: "Gefühlte Temperatur",
@@ -82,6 +82,7 @@ const TEXT = {
       brightness_max: "Höchster Wert deines Sensors an einem klaren Sommertag. Standard: 100000 lx, 1000 W/m² oder 100 %.",
       wind_sensor: "Bestimmt, wie stark Wind und Regen im Bild wehen.",
       rain_sensor: "Binärsensor (an = Regen) oder Messwert der Regenrate, z. B. in mm/h.",
+      sensor_graph: "Erscheint ab Breite 2 und Höhe 3, wenn der Sensor Zahlen liefert.",
       current_height: "Standard: etwa 220 px",
       forecast_height: "Standard: etwa 300 px. Unter 270 px entfallen die Regenbalken, unter 200 px auch Datum und Temperaturbalken.",
       hide: "Ausgeblendete Werte bestimmen weiterhin das Bild.",
@@ -122,7 +123,7 @@ const TEXT = {
     },
     pickSensor: "Choose a sensor",
     form: {
-      sensor_entity: "Sensor", sensor_name: "Name", sensor_icon: "Icon",
+      sensor_entity: "Sensor", sensor_name: "Name", sensor_icon: "Icon", sensor_graph: "Last 24 hours",
       entity: "Weather entity (forecast)", name: "Name", display: "Display", style: "Style", hide: "Hide", size: "Height", current_height: "Height of the top (current)", forecast_height: "Height of the forecast", temperature_sensor: "Outdoor temperature",
       rain_sensor: "Rain sensor", rain_threshold: "Raining when value is above",
       rain_amount_sensor: "Rain amount today", feels_like_sensor: "Feels-like temperature",
@@ -136,6 +137,7 @@ const TEXT = {
       brightness_max: "Highest reading of your sensor on a clear summer day. Default: 100000 lx, 1000 W/m² or 100 %.",
       wind_sensor: "Controls how strongly wind and rain blow in the picture.",
       rain_sensor: "Binary sensor (on = rain) or a rain rate reading, e.g. in mm/h.",
+      sensor_graph: "Shown from width 2 and height 3 if the sensor provides numbers.",
       current_height: "Default: about 220 px",
       forecast_height: "Default: about 300 px. Below 270 px the rain bars are dropped, below 200 px also the date and temperature bars.",
       hide: "Hidden values still control the picture.",
@@ -173,6 +175,56 @@ function defaultBlocks(config, hass) {
   const values = VALUES.filter((v) => (config[`${v}_sensor`] || num(attrs[attrOf[v]]) !== null) && !(config.hide || []).includes(v));
   const widths = [[], [6], [3, 3], [2, 2, 2], [2, 1, 1, 2], [2, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1]][values.length];
   return [block("title"), block("temperature"), block("moon"), block("icon"), ...values.map((v, i) => block(v, widths[i])), block("forecast")];
+}
+
+/* Verlauf der letzten 24 Stunden, für alle Karten auf der Seite gemeinsam. */
+const HISTORY = new Map();
+const HISTORY_SPAN = 24 * 3600e3;
+const HISTORY_SLOTS = 96; // je 15 Minuten
+
+/** Mittelwert je Viertelstunde. Zwischen zwei Meldungen gilt der letzte Wert, null heißt: keine Daten. */
+function toSlots(raw, start) {
+  const slots = [];
+  let last = null;
+  let i = 0;
+  let min = Infinity;
+  let max = -Infinity;
+  const width = HISTORY_SPAN / HISTORY_SLOTS;
+  for (let k = 0; k < HISTORY_SLOTS; k++) {
+    const end = start + (k + 1) * width;
+    let sum = 0;
+    let count = 0;
+    for (; i < raw.length && (raw[i].lc ?? raw[i].lu) * 1000 < end; i++) {
+      last = num(raw[i].s);
+      if (last === null) continue;
+      sum += last;
+      count++;
+      min = Math.min(min, last);
+      max = Math.max(max, last);
+    }
+    slots.push(count ? sum / count : last);
+  }
+  return { slots, min, max, start };
+}
+
+/** Lädt den Verlauf höchstens alle 10 Minuten neu. Bis dahin bleibt der alte stehen. */
+function loadHistory(hass, id) {
+  const old = HISTORY.get(id);
+  if (old && Date.now() - old.at < 600e3) return old;
+  const now = Date.now();
+  const entry = { at: now, data: old?.data || null };
+  HISTORY.set(id, entry);
+  const start = now - HISTORY_SPAN;
+  entry.promise = Promise.resolve().then(() => hass.callWS({
+    type: "history/history_during_period", entity_ids: [id],
+    start_time: new Date(start).toISOString(), end_time: new Date(now).toISOString(),
+    minimal_response: true, no_attributes: true,
+  })).then((result) => { entry.data = toSlots(result?.[id] || [], start); })
+    .catch((err) => {
+      entry.at = now - 540e3; // In einer Minute noch einmal versuchen.
+      console.warn(`wetter-karte: Verlauf von ${id} nicht verfügbar`, err);
+    });
+  return entry;
 }
 
 /** Ungefähre Textbreite in em, damit Werte immer in ihren Baustein passen. */
@@ -473,7 +525,17 @@ svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .b-val.tall span { display: flex; align-items: center; gap: 5px; font-size: 13px; line-height: 20px; }
 .b-val.tall em { font-style: normal; overflow: hidden; text-overflow: ellipsis; }
 .b-val.tall ha-icon { --mdc-icon-size: 18px; flex: none; }
+.graph .chart { position: relative; flex: 1; min-height: 0; width: calc(100% - 6px); margin: 4px 0 2px; color: #fff; }
+.gb .chart { color: #2f95dc; } .gb .chart i { box-shadow: 0 0 0 2px var(--ha-card-background, var(--card-background-color, #fff)); } .full .gb .chart { color: #fff; } .full .gb .chart i { box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+.chart svg { position: absolute; inset: 0; } .chart path { vector-effect: non-scaling-stroke; }
+.chart .ln { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .chart .ar { fill: currentColor; opacity: .16; }
+.chart i { position: absolute; left: 100%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px rgba(0,0,0,.25); }
+.chart u { position: absolute; top: 0; bottom: 0; width: 1px; background: currentColor; display: none; }
+.b-val .cap { flex: none; max-width: 100%; font-size: 12px; line-height: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.b-val .cap:not(.at)::before { content: "24 h · "; }
+@container (max-width: 125px) { .b-val .cap { font-size: 10.5px; letter-spacing: -.2px; } .b-val .cap:not(.at)::before { content: none; } }
 .b-val.tall b { font-size: clamp(11px, min(calc(100cqw / var(--em)), calc((100cqh - 20px) * .72)), 56px); line-height: 1.2; }
+.b-val.graph b { flex: none; font-size: clamp(11px, min(calc(100cqw / var(--em)), 26cqh), 48px); }
 @container (max-width: 340px) { .hero.blocks { padding: 12px; } .gb { padding-inline: 12px; } .b-val.w1 { grid-column: span 2; } }
 
 /* Stil "sky": Himmel, Regen und Wind über die ganze Karte. */
@@ -510,6 +572,8 @@ class WetterKarte extends HTMLElement {
     for (const n of ["hero", "scene", "top", "cur", "big", "metrics", "title", "toggle", "tl", "fold", "fc", "ga", "gb"]) this._slots[n] = { el: this._card.querySelector(`.${n}`), html: "" };
     this._open = false;
     this._slots.toggle.el.addEventListener("click", () => { this._open = !this._open; this._layout(); });
+    this._card.addEventListener("pointermove", (ev) => this._hoverGraph(ev));
+    this._card.addEventListener("pointerout", (ev) => this._hoverGraph(ev, true));
     this._card.addEventListener("click", (ev) => {
       const id = ev.target.closest("[data-entity]")?.dataset.entity;
       if (id) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id }, bubbles: true, composed: true }));
@@ -605,6 +669,25 @@ class WetterKarte extends HTMLElement {
   }
   getGridOptions() { return { columns: 12, min_columns: 6 }; }
 
+  /** Sensor, dessen Verlauf der Baustein zeigen kann, sonst null. */
+  _graphId(b) {
+    if (b.w < 2 || b.h < 3 || b.graph === false) return null;
+    const id = b.type === "sensor" ? b.entity : VALUES.includes(b.type) ? this._config[`${b.type}_sensor`] : null;
+    return id && num(this._hass.states[id]?.state) !== null ? id : null;
+  }
+
+  _loadGraphs() {
+    if (!this._blocks || !this.isConnected || this._config.display === "forecast") return;
+    this._awaited ??= new WeakSet();
+    for (const b of this._blocks) {
+      const id = this._graphId(b);
+      const entry = id && loadHistory(this._hass, id);
+      if (!entry || this._awaited.has(entry)) continue;
+      this._awaited.add(entry);
+      entry.promise.then(() => { this._sig = null; this._update(); });
+    }
+  }
+
   connectedCallback() {
     // Hält "Heute" auch dann richtig, wenn das Dashboard über Mitternacht offen bleibt.
     this._timer = setInterval(() => this._update(), 60000);
@@ -670,6 +753,7 @@ class WetterKarte extends HTMLElement {
     if (!this._config || !this._hass) return;
     if (!this._showsForecast()) this._unsubscribe();
     else if (this._config.entity) this._subscribe();
+    this._loadGraphs();
     const c = this._config;
     const s = this._hass.states;
     const deps = [c.entity, c.temperature_sensor, c.rain_sensor, c.rain_amount_sensor, c.feels_like_sensor, c.humidity_sensor, c.wind_sensor, c.pressure_sensor, c.brightness_sensor, ...(this._blocks || []).map((b) => b.entity)]
@@ -910,7 +994,62 @@ class WetterKarte extends HTMLElement {
   _valueBlock(b, open, v) {
     const em = (textEm(v.value) + (v.unit ? 0.3 + textEm(v.unit) * (b.h > 1 ? 0.55 : 0.82) : 0) + 0.1).toFixed(2);
     const label = b.h > 1 ? `${v.icon ? `<ha-icon icon="${esc(v.icon)}"></ha-icon>` : ""}<em>${esc(v.label)}</em>` : esc(v.label);
-    return `${open("button", "val", v.id ? `data-entity="${esc(v.id)}"` : "", `--em:${em}`)}<span>${label}</span><b>${esc(v.value)}${v.unit ? ` <small>${esc(v.unit)}</small>` : ""}</b></button>`;
+    const graph = this._graph(b, v.unit);
+    return `${open("button", `val ${graph ? "graph" : ""}`, v.id ? `data-entity="${esc(v.id)}"` : "", `--em:${em}`)}<span>${label}</span><b>${esc(v.value)}${v.unit ? ` <small>${esc(v.unit)}</small>` : ""}</b>${graph}</button>`;
+  }
+
+  /** Verlaufslinie der letzten 24 Stunden mit kleinstem und größtem Wert. */
+  _graph(b, unit) {
+    const id = this._graphId(b);
+    const data = id && HISTORY.get(id)?.data;
+    if (!data) return "";
+    const state = this._hass.states[id].state;
+    const now = num(state);
+    const values = [...data.slots.slice(0, -1), now];
+    if (values.filter((v) => v !== null).length < 2) return "";
+    const min = Math.min(data.min, now);
+    const max = Math.max(data.max, now);
+    const y = (v) => (max === min ? 50 : 96 - ((v - min) / (max - min)) * 92).toFixed(1);
+    let line = "";
+    let area = "";
+    let from = -1; // Lücken ohne Daten unterbrechen die Linie.
+    values.forEach((v, i) => {
+      if (v === null) return;
+      if (i === 0 || values[i - 1] === null) from = i;
+      line += `${from === i ? "M" : "L"}${i} ${y(v)}`;
+      area += `${from === i ? `M${i} 100L` : "L"}${i} ${y(v)}`;
+      if (i === values.length - 1 || values[i + 1] === null) area += `L${i} 100Z`;
+    });
+    const digits = Math.min((state.split(".")[1] || "").length, 2);
+    const text = (v) => this._fmt(v, digits);
+    const label = `${text(min)}${text(min) === text(max) ? "" : ` – ${text(max)}`}${unit ? ` ${unit}` : ""}`;
+    return `<div class="chart" data-graph="${esc(id)}" data-digits="${digits}" data-unit="${esc(unit)}"><svg viewBox="0 0 ${values.length - 1} 100" preserveAspectRatio="none" aria-hidden="true"><path class="ar" d="${area}"/><path class="ln" d="${line}"/></svg><u></u><i style="top:${y(now)}%"></i></div><div class="cap" data-text="${esc(label)}">${esc(label)}</div>`;
+  }
+
+  /** Zeigt mit der Maus Uhrzeit und Wert an der Stelle des Zeigers. */
+  _hoverGraph(ev, leave = false) {
+    const block = ev.target.closest?.(".graph");
+    if (!block || ev.pointerType === "touch") return;
+    const chart = block.querySelector(".chart");
+    const cap = block.querySelector(".cap");
+    const mark = chart.querySelector("u");
+    const data = HISTORY.get(chart.dataset.graph)?.data;
+    const rect = chart.getBoundingClientRect();
+    const i = Math.min(Math.max(Math.round(((ev.clientX - rect.left) / rect.width) * (HISTORY_SLOTS - 1)), 0), HISTORY_SLOTS - 1);
+    const value = i === HISTORY_SLOTS - 1 ? num(this._hass.states[chart.dataset.graph]?.state) : data?.slots[i] ?? null;
+    if ((leave && !block.contains(ev.relatedTarget)) || value === null) {
+      cap.textContent = cap.dataset.text;
+      cap.classList.remove("at");
+      mark.style.display = "";
+      return;
+    }
+    if (leave) return;
+    const time = new Date(data.start + ((i + 0.5) * HISTORY_SPAN) / HISTORY_SLOTS)
+      .toLocaleTimeString(this._hass.locale?.language || this._hass.language, { hour: "2-digit", minute: "2-digit" });
+    cap.classList.add("at");
+    cap.textContent = `${time} · ${this._fmt(value, Number(chart.dataset.digits))} ${chart.dataset.unit}`;
+    mark.style.display = "block";
+    mark.style.left = `${(i / (HISTORY_SLOTS - 1)) * 100}%`;
   }
 
   /** Name, Symbol und formatierter Wert eines eigenen Sensors. */
@@ -1087,6 +1226,13 @@ button:disabled { opacity: .3; cursor: default; }
 .btn { min-height: 44px; padding: 0 16px; font-weight: 500; border: 1px solid var(--divider-color, #ccc); }
 .btn.main { background: var(--primary-color, #03a9f4); border-color: transparent; color: var(--text-primary-color, #fff); }
 .reset { margin-top: 16px; }
+.panel { border: 2px solid var(--primary-color, #03a9f4); border-radius: 10px; margin-bottom: 12px; }
+.panel { position: relative; }
+.panel .text { position: absolute; top: 0; right: 0; min-height: 44px; padding: 0 14px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--error-color, #db4437); cursor: pointer; }
+.panel .text::first-letter { text-transform: uppercase; }
+.panel h4 { display: flex; align-items: center; margin: 0; padding: 0 110px 0 12px; min-height: 44px; font-size: 15px; font-weight: 500; outline: none; }
+.panel h4 span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layout > .bar { margin-bottom: 16px; }
 .stage { position: relative; margin-bottom: 16px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .box { position: absolute; box-sizing: border-box; padding: 0; border: 1px dashed #fff; outline: 1px solid rgba(0,0,0,.35); border-radius: 6px; cursor: grab; touch-action: pan-y; font-size: 11px; color: inherit; overflow: visible; }
 .box:hover { background: rgba(255,255,255,.14); }
@@ -1249,17 +1395,22 @@ class WetterKarteEditor extends HTMLElement {
     };
     // Bausteine gibt es je einmal, eigene Sensoren beliebig oft.
     const free = Object.keys(BLOCKS).filter((type) => REPEATABLE.includes(type) || !blocks.some((b) => b.type === type));
-    host.innerHTML = `<ul>${blocks.map((b, i) => {
+    const detail = (i, b) => `<div class="detail"><div class="sensor"></div>${slider(i, b, "w", e.width)}${slider(i, b, "h", e.height)}</div>`;
+    const selected = blocks[this._open];
+    // In der Vorschau gewählt: Einstellungen direkt darunter, damit man am Handy nicht suchen muss.
+    const panel = this._near && selected
+      ? `<div class="panel"><h4 tabindex="-1" data-k="panel"><span>${esc(this._name(selected))}</span></h4><button class="text" data-do="remove" data-i="${this._open}" aria-label="${esc(this._name(selected))} ${e.remove}">${e.remove}</button>${detail(this._open, selected)}</div>` : "";
+    host.innerHTML = `${panel}
+      <div class="bar"><select aria-label="${e.choose}">${free.reverse().map((type) => `<option value="${type}">${names[type]}</option>`).join("")}</select><button class="btn main" data-do="add" data-k="add">${e.add}</button></div>
+      <ul>${blocks.map((b, i) => {
         const name = this._name(b);
-        const open = i === this._open;
+        const open = i === this._open && !this._near;
         return `<li><div class="row"><button class="label" data-do="edit" data-i="${i}" data-k="edit${i}" aria-expanded="${open}" title="${e.edit}"><span>${esc(name)}</span><small>${b.w} × ${b.h}</small></button>
           ${act("up", i, name, i === 0)}${act("down", i, name, i === blocks.length - 1)}${act("remove", i, name)}</div>
-          ${open ? `<div class="detail"><div class="sensor"></div>${slider(i, b, "w", e.width)}${slider(i, b, "h", e.height)}</div>` : ""}</li>`;
+          ${open ? detail(i, b) : ""}</li>`;
       }).join("")}</ul>
-      <div class="bar"><select aria-label="${e.choose}">${free.reverse().map((type) => `<option value="${type}">${names[type]}</option>`).join("")}</select><button class="btn main" data-do="add" data-k="add">${e.add}</button></div>
       <div class="reset"><button class="btn" data-do="reset">${e.reset}</button><p>${e.resetHint}</p></div>`;
-    const open = blocks[this._open];
-    if (open?.type === "sensor") this._sensorForm(host.querySelector(".sensor"), this._open, open);
+    if (selected?.type === "sensor") this._sensorForm(host.querySelector(".sensor"), this._open, selected);
     if (focus) {
       const el = host.querySelector(`[data-k="${focus}"]`);
       (el?.disabled ? el.parentNode.querySelector(".label") : el)?.focus();
@@ -1275,10 +1426,14 @@ class WetterKarteEditor extends HTMLElement {
       { name: "sensor_entity", required: true, selector: { entity: {} } },
       { name: "sensor_name", selector: { text: {} } },
       { name: "sensor_icon", selector: { icon: {} } },
+      { name: "sensor_graph", selector: { boolean: {} } },
     ];
-    const data = { sensor_entity: b.entity, sensor_name: b.name, sensor_icon: b.icon };
+    const data = { sensor_entity: b.entity, sensor_name: b.name, sensor_icon: b.icon, sensor_graph: b.graph !== false };
     host.append(this._makeForm(schema, data, (v) =>
-      this._change(i, { entity: v.sensor_entity || undefined, name: v.sensor_name || undefined, icon: v.sensor_icon || undefined })));
+      this._change(i, {
+        entity: v.sensor_entity || undefined, name: v.sensor_name || undefined, icon: v.sensor_icon || undefined,
+        graph: v.sensor_graph === false ? false : undefined,
+      })));
   }
 
   /** Ändert einen Baustein, ohne die Liste neu aufzubauen. */
@@ -1290,6 +1445,8 @@ class WetterKarteEditor extends HTMLElement {
     const label = this.shadowRoot.querySelector(`[data-k="edit${i}"]`);
     label.querySelector("span").textContent = this._name(blocks[i]);
     label.querySelector("small").textContent = `${blocks[i].w} × ${blocks[i].h}`;
+    const title = this.shadowRoot.querySelector(".panel h4 span");
+    if (title && i === this._open) title.textContent = this._name(blocks[i]);
   }
 
   /* --- Vorschau zum Bearbeiten --- */
@@ -1386,6 +1543,7 @@ class WetterKarteEditor extends HTMLElement {
     this._stage.classList.add("dragging");
     if (drag.resize) {
       this._open = drag.i;
+      this._near = true;
       this._select();
       const b = readBlocks(this._config)[drag.i];
       Object.assign(drag, { w: b.w, h: b.h, fromW: b.w, fromH: b.h, scrollStart: drag.scroller.scrollTop });
@@ -1505,6 +1663,7 @@ class WetterKarteEditor extends HTMLElement {
   }
 
   _toggle(i) {
+    this._near = true;
     this._open = this._open === i ? -1 : i;
     this._list();
   }
@@ -1514,6 +1673,7 @@ class WetterKarteEditor extends HTMLElement {
     if (to === i || to === i + 1) return;
     const blocks = readBlocks(this._config);
     const [block] = blocks.splice(i, 1);
+    this._near = true;
     this._open = to > i ? to - 1 : to;
     blocks.splice(this._open, 0, block);
     this._emit({ ...this._config, blocks });
@@ -1536,6 +1696,7 @@ class WetterKarteEditor extends HTMLElement {
     if (ev.shiftKey) {
       const { type, w, h } = blocks[i];
       this._open = i;
+      this._near = true;
       this._change(i, { w: clamp(w + step[0], BLOCKS[type].w), h: clamp(h + step[1], BLOCKS[type].h) });
       this._list();
     } else {
@@ -1554,7 +1715,8 @@ class WetterKarteEditor extends HTMLElement {
     let focus;
     switch (button.dataset.do) {
       case "edit":
-        this._open = this._open === i ? -1 : i;
+        this._open = this._open === i && !this._near ? -1 : i;
+        this._near = false;
         this._list(`edit${i}`);
         return;
       case "start":
@@ -1583,14 +1745,15 @@ class WetterKarteEditor extends HTMLElement {
         blocks.splice(i, 1);
         this._open = this._open === i ? -1 : this._open > i ? this._open - 1 : this._open;
         this._emit({ ...this._config, blocks });
-        focus = blocks.length ? `edit${Math.min(i, blocks.length - 1)}` : "add";
+        focus = this._near ? "add" : blocks.length ? `edit${Math.min(i, blocks.length - 1)}` : "add";
         break;
       case "add": {
         const type = this.shadowRoot.querySelector("select").value;
         blocks.push({ type, w: BLOCKS[type].w[2], h: BLOCKS[type].h[2] });
         this._open = blocks.length - 1;
+        this._near = true;
         this._emit({ ...this._config, blocks });
-        focus = `edit${this._open}`;
+        focus = "panel";
         break;
       }
       default:
